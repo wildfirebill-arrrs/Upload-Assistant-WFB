@@ -14,6 +14,13 @@ This changelog lists the local changes in this repository. They apply on top of 
 - WebUI poster URL: add the app base path when the poster URL starts with `/api/`.
 - Version label set to `v5.4.1-wfb` for the local release.
 
+## WebUI automatic retry
+
+- After a WebUI upload finishes, trackers with status `failed` retry automatically after a set delay.
+- Accepted, skipped, duplicate and hard-blocked trackers are not retried.
+- The retry uses the same path as the manual retry button and reuses the prepared screenshots and description.
+- Added `DEFAULT.webui_auto_retry_delay` (minutes, `0` disables) and `DEFAULT.webui_auto_retry_attempts` (maximum automatic retries per upload item), with config validation and WebUI settings.
+
 ## WebUI file browser
 
 - Added sort options "Uploaded First" and "Not Uploaded First".
@@ -45,6 +52,7 @@ This changelog lists the local changes in this repository. They apply on top of 
 - Local slot fallback uses one slot for each release class (Remux, Encode, WEB-DL) and dynamic range (SDR, HDR, Dolby Vision). TV episodes and season packs have separate slots. RO types share the slot of their non-RO pair.
 - Same-slot duplicates are a hard block with no interactive override.
 - A release without a release group gets `-nogroup` added to its name.
+- Release names include the audio codec: when the original file name with a group tag has no audio codec and Upload Assistant found one, use Upload Assistant's name.
 - Skip low-bitrate video before upload: 720p under 1.5 Mbps, 1080p under 3 Mbps, 2160p under 8 Mbps, for all codecs.
 - Reject names with hardcoded subtitle markers: `HC`, `HARDSUB`, `HARDSUBS`, `HARDCODEDSUB`.
 - Reject CAM, TS, telesync, telecine, screener and upscaled releases, and movies or TV with archive files.
@@ -91,3 +99,4 @@ This changelog lists the local changes in this repository. They apply on top of 
 
 - Added and updated tests for SeedCore, OnlyEncodes, DarkPeers and UNIT3D validation details.
 - Added tests for upload history paths, browse API uploaded flags and the WebUI file browser sort.
+- Added tests for SeedCore audio-codec names and WebUI automatic retry.
