@@ -18,8 +18,8 @@ The bundled installer script:
 From a Linux shell:
 
 ```bash
-git clone https://github.com/wastaken7/Upload-Assistant.git
-cd Upload-Assistant
+git clone https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB.git
+cd Upload-Assistant-WFB
 chmod +x scripts/install-seedbox.sh
 ./scripts/install-seedbox.sh --ua-dir "$PWD"
 ```

@@ -46,26 +46,26 @@ T27 indent:
 [indent]this line is indented[/indent]
 
 ==================== 4. LINKS ====================
-T28 plain url tag: [url]https://github.com/wastaken7/Upload-Assistant[/url]
-T29 named url: [url=https://github.com/wastaken7/Upload-Assistant]Upload Assistant[/url]
-T30 quoted url: [url="https://github.com/wastaken7/Upload-Assistant"]Upload Assistant (quoted)[/url]
-T31 formatted link text: [url=https://github.com/wastaken7/Upload-Assistant][b][color=red]bold red link[/color][/b][/url]
-T32 bare url autolink: https://github.com/wastaken7/Upload-Assistant
+T28 plain url tag: [url]https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB[/url]
+T29 named url: [url=https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB]Upload Assistant[/url]
+T30 quoted url: [url="https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB"]Upload Assistant (quoted)[/url]
+T31 formatted link text: [url=https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB][b][color=red]bold red link[/color][/b][/url]
+T32 bare url autolink: https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB
 T33 url with query string: [url=https://www.imdb.com/find/?q=fictional&s=tt]IMDb search[/url]
 
 ==================== 5. IMAGES ====================
 T34 plain image (large logo):
-[img]https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png[/img]
+[img]https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png[/img]
 T35 image width img=100 (small logo):
-[img=100]https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png[/img]
+[img=100]https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png[/img]
 T36 image width x height img=100x100 (small logo):
-[img=100x100]https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png[/img]
+[img=100x100]https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png[/img]
 T37 image width attribute img width=100 (small logo):
-[img width=100]https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png[/img]
+[img width=100]https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png[/img]
 T38 clickable image (small logo opening the repo):
-[url=https://github.com/wastaken7/Upload-Assistant][img=100]https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png[/img][/url]
+[url=https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB][img=100]https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png[/img][/url]
 T39 screenshot row as Upload Assistant builds it (three centered clickable thumbnails):
-[center][url=https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png][img=100]https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png[/img][/url] [url=https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png][img=100]https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png[/img][/url] [url=https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png][img=100]https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png[/img][/url][/center]
+[center][url=https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png][img=100]https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png[/img][/url] [url=https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png][img=100]https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png[/img][/url] [url=https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png][img=100]https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png[/img][/url][/center]
 
 ==================== 6. QUOTES AND CODE ====================
 T40 quote:
@@ -142,13 +142,13 @@ T63 video tag (video player): [video]https://www.youtube.com/watch?v=aqz-KE-bpKQ
 ==================== 11. UPLOAD ASSISTANT SPECIFIC ====================
 T64 comparison (UNIT3D image comparison widget, or the raw tag elsewhere):
 [comparison=Source, Encode]
-https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png
-https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/docs/assets/logo.png
+https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png
+https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/docs/assets/logo.png
 [/comparison]
 T65 signature, centered small link:
-[center][url=https://github.com/wastaken7/Upload-Assistant][size=1]Created by Upload Assistant[/size][/url][/center]
+[center][url=https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB][size=1]Created by Upload Assistant[/size][/url][/center]
 T66 signature, right aligned link:
-[right][url=https://github.com/wastaken7/Upload-Assistant][size=4]Created by Upload Assistant[/size][/url][/right]
+[right][url=https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB][size=4]Created by Upload Assistant[/size][/url][/right]
 
 ==================== 12. CHARACTERS AND ESCAPING ====================
 T67 accented text: ação, coração, ăâîșț ĂÂÎȘȚ, ñ, ü, ø, ß

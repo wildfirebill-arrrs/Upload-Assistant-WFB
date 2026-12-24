@@ -3,7 +3,7 @@
   <h1>Upload-Assistant</h1>
   <p>Prepare media and upload it to supported private trackers and Usenet indexers.</p>
 
-[![Python Version](https://img.shields.io/badge/Python-3.14%2B-blue?logo=python&logoColor=white)](https://www.python.org/) [![License](https://img.shields.io/badge/License-UAPL%20v1.0-orange)](LICENSE) [![Ruff](https://img.shields.io/badge/Ruff-000000?logo=ruff&logoColor=white)](https://github.com/astral-sh/ruff) [![Pyright](https://img.shields.io/badge/Pyright-standard-brightgreen)](https://github.com/microsoft/pyright) [![code style: prettier](https://img.shields.io/badge/code%20style-prettier-ff69b4.svg)](https://prettier.io) [![Docker Image CI](https://github.com/wastaken7/Upload-Assistant/actions/workflows/docker-image.yml/badge.svg)](https://github.com/wastaken7/Upload-Assistant/actions/workflows/docker-image.yml)
+[![Python Version](https://img.shields.io/badge/Python-3.14%2B-blue?logo=python&logoColor=white)](https://www.python.org/) [![License](https://img.shields.io/badge/License-UAPL%20v1.0-orange)](LICENSE) [![Ruff](https://img.shields.io/badge/Ruff-000000?logo=ruff&logoColor=white)](https://github.com/astral-sh/ruff) [![Pyright](https://img.shields.io/badge/Pyright-standard-brightgreen)](https://github.com/microsoft/pyright) [![code style: prettier](https://img.shields.io/badge/code%20style-prettier-ff69b4.svg)](https://prettier.io) [![Docker Image CI](https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB/actions/workflows/docker-image.yml/badge.svg)](https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB/actions/workflows/docker-image.yml)
 </div>
 
 Upload Assistant collects metadata, generates screenshots and artwork, creates torrent or NZB files, and publishes releases to the destinations you choose. Use it through a browser interface (WebUI) or the command line (CLI).
@@ -52,7 +52,7 @@ You only need to configure the services you will use. Usenet users should follow
 
 ## Start here
 
-This walkthrough installs the published release and runs the WebUI on your own computer. For Docker, Unraid, or a seedbox, use [Other installation options](#other-installation-options).
+This walkthrough installs this repository and runs the WebUI on your own computer. For Docker, Unraid, or a seedbox, use [Other installation options](#other-installation-options).
 
 ### 1. Install uv
 
@@ -108,7 +108,7 @@ Close Terminal and open a new window after installation.
 In your new terminal window, run:
 
 ```text
-uv tool install upload-assistant
+uv tool install git+https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB.git
 ```
 
 `uv` creates an isolated environment and installs a compatible Python version (3.14 or newer) if needed. The installed app is called `ua`, and you can run it from any directory.
@@ -278,16 +278,16 @@ Follow the [Seedbox / Linux installation guide](docs/seedbox.md).
 
 ### Development version from GitHub
 
-For the latest repository version instead of the published package:
+To install or update from the development branch:
 
 ```text
-uv tool install git+https://github.com/wastaken7/Upload-Assistant.git
+uv tool install git+https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB.git
 ```
 
 This installation requires Git. If `uv` reports an existing installation, use `--force` to replace it. To update an installation from GitHub, stop the app and run:
 
 ```text
-uv tool install --force git+https://github.com/wastaken7/Upload-Assistant.git
+uv tool install --force git+https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB.git
 ```
 
 ## Guides and advanced workflows
@@ -494,7 +494,7 @@ Sequence Usenet and torrent tracker uploads while limiting contention with qBitt
 
 ## Help
 
-For bugs or setup questions, [open a GitHub issue](https://github.com/wastaken7/Upload-Assistant/issues). Include your operating system, installation method (published package, GitHub, or Docker), command or WebUI steps, and the relevant error output. Remove API keys, passwords, personal announce URLs, and other private details before sharing logs or screenshots.
+For bugs or setup questions, [open a GitHub issue](https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB/issues). Include your operating system, installation method (published package, GitHub, or Docker), command or WebUI steps, and the relevant error output. Remove API keys, passwords, personal announce URLs, and other private details before sharing logs or screenshots.
 
 If you prefer not to create a GitHub account, use the [Signal group](https://signal.group/#CjQKILmkUCLe5mZULkQGI6B5knmX1ytrIBFicpJ_NZGAHmOrEhDD5F7ctp-obLeLOsa0yCoJ).
 
@@ -522,4 +522,4 @@ Features automated binary managers for:
 
 ## Contributors
 
-[![Contributors](https://contrib.rocks/image?repo=wastaken7/Upload-Assistant)](https://github.com/wastaken7/Upload-Assistant/graphs/contributors)
+[![Contributors](https://contrib.rocks/image?repo=wildfirebill-arrrs/Upload-Assistant-WFB)](https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB/graphs/contributors)

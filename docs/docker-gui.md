@@ -61,7 +61,7 @@ Include the following in your `docker-compose.yml` as a starting point (adjust h
 ```yaml
 services:
   upload-assistant:
-    image: ghcr.io/wastaken7/upload-assistant:latest
+    image: ghcr.io/wildfirebill-arrrs/upload-assistant-wfb:latest
     container_name: upload-assistant
     restart: unless-stopped
     command: ["--webui", "0.0.0.0:5000"]
@@ -117,7 +117,7 @@ Ready-made templates live in [`deploy/`](../deploy):
 
   ```bash
   curl -fsSL -o /boot/config/plugins/dockerMan/templates-user/my-upload-assistant.xml \
-    https://raw.githubusercontent.com/wastaken7/Upload-Assistant/development/deploy/unraid/upload-assistant.xml
+    https://raw.githubusercontent.com/wildfirebill-arrrs/Upload-Assistant-WFB/development/deploy/unraid/upload-assistant.xml
   ```
 
   Then open **Docker**, then **Add Container**, and choose **upload-assistant** in the **Template** list.
@@ -138,7 +138,7 @@ Example Unraid-specific compose snippet:
 ```yaml
 services:
   upload-assistant:
-    image: ghcr.io/wastaken7/upload-assistant:latest
+    image: ghcr.io/wildfirebill-arrrs/upload-assistant-wfb:latest
     container_name: upload-assistant
     restart: unless-stopped
     command: ["--webui", "0.0.0.0:5000"]

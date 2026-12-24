@@ -7,8 +7,8 @@ Upload Assistant publishes its wheel and source distribution from the existing *
 Before the first release, create a pending trusted publisher at <https://pypi.org/manage/account/publishing/> with these values:
 
 - PyPI project name: `upload-assistant`
-- GitHub owner: `wastaken7`
-- GitHub repository: `Upload-Assistant`
+- GitHub owner: `wildfirebill-arrrs`
+- GitHub repository: `Upload-Assistant-WFB`
 - Workflow name: `create-release.yml`
 - Environment name: `pypi`
 

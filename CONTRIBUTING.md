@@ -3,8 +3,8 @@
 Upload Assistant needs Python 3.14 or newer. CI tests Python 3.14 and 3.15 on Ubuntu and Windows.
 
 ```bash
-git clone https://github.com/wastaken7/Upload-Assistant.git
-cd Upload-Assistant
+git clone https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB.git
+cd Upload-Assistant-WFB
 git checkout development
 python -m venv .venv
 # Windows: .venv\Scripts\activate    Linux/macOS: source .venv/bin/activate
@@ -62,4 +62,4 @@ Common types are `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build` and 
 
 ## Reporting bugs
 
-[Open an issue](https://github.com/wastaken7/Upload-Assistant/issues) with your operating system, installation method (published package, GitHub or Docker), the command or WebUI steps, and the relevant error output, with private details removed.
+[Open an issue](https://github.com/wildfirebill-arrrs/Upload-Assistant-WFB/issues) with your operating system, installation method (published package, GitHub or Docker), the command or WebUI steps, and the relevant error output, with private details removed.
