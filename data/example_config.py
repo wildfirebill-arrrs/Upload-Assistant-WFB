@@ -19,6 +19,12 @@ config: dict[str, Any] = {
         # Minutes a WebUI upload may wait at an unanswered prompt with no browser connected before it is killed.
         # Set to 0 to wait indefinitely.
         "webui_unattended_prompt_timeout": 60,
+        # Minutes to wait before automatically retrying failed trackers in a WebUI upload.
+        # Set to 0 to disable automatic retry.
+        "webui_auto_retry_delay": 0,
+        # Maximum automatic retries per upload item for failed trackers in a WebUI upload.
+        # Set to 0 to disable automatic retry.
+        "webui_auto_retry_attempts": 1,
         # Set to True to show the Debug section in the WebUI: developer tools such as the release name check.
         "webui_debug_tools": False,
         # Set to True to apply argument overrides from data/templates/user-args.json.

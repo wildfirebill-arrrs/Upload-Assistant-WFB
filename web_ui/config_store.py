@@ -1022,6 +1022,18 @@ def _apply_config_update(source: str, example_config: dict[str, Any], data: dict
             raise ValueError("Enter a timeout in minutes, or 0 to wait indefinitely")
         # The runtime accepts fractional minutes even though the example is 60.
         example_value = 60.0
+    is_webui_retry_delay = path == ["DEFAULT", "webui_auto_retry_delay"]
+    if is_webui_retry_delay:
+        if isinstance(raw_value, bool) or not isinstance(raw_value, (str, int, float)) or (isinstance(raw_value, str) and not raw_value.strip()):
+            raise ValueError("Enter a retry delay in minutes, or 0 to disable automatic retry")
+        # The runtime accepts fractional minutes even though the example is 0.
+        example_value = 0.0
+    is_webui_retry_attempts = path == ["DEFAULT", "webui_auto_retry_attempts"]
+    if is_webui_retry_attempts:
+        if isinstance(raw_value, bool) or not isinstance(raw_value, (str, int, float)) or (isinstance(raw_value, str) and not raw_value.strip()):
+            raise ValueError("Enter a whole number of automatic retries, or 0 to disable automatic retry")
+        if isinstance(raw_value, float) and not raw_value.is_integer():
+            raise ValueError("Enter a whole number of automatic retries")
     coerced_value = None if inherit_tracker_override else _coerce_config_value(raw_value, example_value)
     # The browser only ever sees the placeholder; never persist it, including
     # inside a whole-section update.
@@ -1041,6 +1053,10 @@ def _apply_config_update(source: str, example_config: dict[str, Any], data: dict
             }
     if is_webui_prompt_timeout and (not isinstance(coerced_value, (int, float)) or not math.isfinite(coerced_value) or coerced_value < 0):
         raise ValueError("Unattended prompt timeout must be a finite number of minutes greater than or equal to 0")
+    if is_webui_retry_delay and (not isinstance(coerced_value, (int, float)) or not math.isfinite(coerced_value) or coerced_value < 0):
+        raise ValueError("Auto retry delay must be a finite number of minutes greater than or equal to 0")
+    if is_webui_retry_attempts and (isinstance(coerced_value, bool) or not isinstance(coerced_value, int) or coerced_value < 0):
+        raise ValueError("Auto retry attempts must be a whole number greater than or equal to 0")
     overlay_choices = {"overlay_position": {"left", "right"}, "overlay_layout": {"stacked", "single_line"}}
     if path[:1] == ["DEFAULT"] and len(path) == 2 and key in overlay_choices and (not isinstance(coerced_value, str) or coerced_value not in overlay_choices[key]):
         raise ValueError(f"Invalid {key} value")

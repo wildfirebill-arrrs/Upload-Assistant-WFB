@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import math
 import os
 import queue
 import re
@@ -57,6 +58,7 @@ SESSION_LABEL_MAX_LENGTH = 200
 
 
 _session_settings_cache: tuple[tuple[str, int, str, int], tuple[bool, float]] | None = None
+_auto_retry_settings_cache: tuple[tuple[str, int, str, int], tuple[float, int]] | None = None
 
 
 def _config_mtime_ns(path: Path) -> int:
@@ -90,6 +92,37 @@ def _webui_session_settings() -> tuple[bool, float]:
         timeout_minutes = 60.0
     result = (keep_running, timeout_minutes * 60)
     _session_settings_cache = (key, result)
+    return result
+
+
+def _webui_auto_retry_settings() -> tuple[float, int]:
+    """Return (retry delay in seconds, maximum automatic retries per item)."""
+    global _auto_retry_settings_cache
+    user_path = context_mod.STATE_DIR / "data" / "config.py"
+    example_path = context_mod.CODE_DIR / "data" / "example_config.py"
+    key = (str(user_path), _config_mtime_ns(user_path), str(example_path), _config_mtime_ns(example_path))
+    if _auto_retry_settings_cache is not None and _auto_retry_settings_cache[0] == key:
+        return _auto_retry_settings_cache[1]
+    user_config = config_store_mod._load_config_from_file(user_path) or {}
+    example_config = config_store_mod._load_config_from_file(example_path) or {}
+    user_defaults = _as_dict(user_config.get("DEFAULT")) or {}
+    example_defaults = _as_dict(example_config.get("DEFAULT")) or {}
+
+    delay_value = user_defaults.get("webui_auto_retry_delay", example_defaults.get("webui_auto_retry_delay", 0))
+    try:
+        delay_minutes = float(delay_value)
+    except TypeError, ValueError:
+        delay_minutes = 0.0
+    if not math.isfinite(delay_minutes) or delay_minutes < 0:
+        delay_minutes = 0.0
+
+    attempts_value = user_defaults.get("webui_auto_retry_attempts", example_defaults.get("webui_auto_retry_attempts", 1))
+    try:
+        attempts = int(float(attempts_value))
+    except TypeError, ValueError:
+        attempts = 1
+    result = (delay_minutes * 60, max(0, attempts))
+    _auto_retry_settings_cache = (key, result)
     return result
 
 
@@ -662,5 +695,8 @@ def _pump_session(session_id: str, process_state: dict[str, object], process: _W
         _release_session_queue_file(str(process_state.get("execution_path") or ""), process_state)
         if exit_code is not None:
             _publish_session_event(process_state, {"type": "exit", "code": exit_code})
+        from web_ui import auto_retry as auto_retry_mod
+
+        auto_retry_mod.schedule_after_finish(session_id, process_state)
         _finish_session(process_state, exit_code)
         _start_scheduled_sessions()

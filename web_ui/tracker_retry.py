@@ -6,12 +6,18 @@ so the new run reuses the screenshots, hosted image links and reviewed
 description prepared by the first one.
 """
 
+import json
+import os
+import secrets
 import shlex
+import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
 from web_ui import paths as paths_mod
+from web_ui.context import console
 
 # Options replaced by the retry's own tracker list, with the value they take.
 _TRACKER_OPTIONS = frozenset({"-tk", "--trackers", "-rtk", "--trackers-remove", "-tpc", "--trackers-pass"})
@@ -159,3 +165,136 @@ def supported_tracker_names() -> set[str]:
     from src.trackersetup import tracker_class_map
 
     return {str(name).upper() for name in tracker_class_map}
+
+
+class RetryUnavailable(Exception):
+    """A tracker retry was refused; ``status`` is the HTTP status the WebUI returns."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def launch_tracker_retry(session_id: str, item: int, trackers: Sequence[str], *, automatic: bool = False) -> list[str]:
+    """Start a retry of failed trackers for one item in a finished session."""
+    from src.webui_events import GUI_ITEM_POSITION_ENV, GUI_RETRY_TRACKERS_ENV
+    from src.webui_paths import QUEUE_ENV, QUEUE_HASH_ENV, ROOTS_ENV
+    from web_ui import context as context_mod
+    from web_ui import processes as processes_mod
+    from web_ui import session_state as session_state_mod
+    from web_ui import sessions as sessions_mod
+
+    selected = list(dict.fromkeys(name.strip().upper() for name in trackers if isinstance(name, str) and name.strip()))
+    if not selected:
+        raise RetryUnavailable(400, "Select at least one tracker to retry")
+    with session_state_mod.active_processes_lock:
+        process_state = session_state_mod.active_processes.get(session_id)
+    if process_state is None or "events_cond" not in process_state:
+        raise RetryUnavailable(404, "Session not found")
+    if session_state_mod._session_is_running(process_state):
+        raise RetryUnavailable(409, "Session is still running")
+    with sessions_mod._session_condition(process_state):
+        resolved = resolve_item(process_state, item)
+        failed = failed_trackers(process_state, item)
+        # Every run, retries included, gets a new token: unchanged at reservation means this failed set still holds.
+        selected_run_token = process_state.get("run_token")
+    if resolved is None:
+        raise RetryUnavailable(400, "This upload cannot be retried")
+    item_path, item_args, item_total, anon = resolved
+    try:
+        supported = supported_tracker_names()
+    except Exception as err:
+        raise RetryUnavailable(500, "Could not load trackers") from err
+    if automatic:
+        # The automatic retry uses all supported failed trackers of the item.
+        selected = [name for name in selected if name in failed and name in supported]
+        if not selected:
+            raise RetryUnavailable(400, "No failed trackers to retry")
+    else:
+        invalid = [name for name in selected if name not in failed or name not in supported]
+        if invalid:
+            raise RetryUnavailable(400, f"Not a failed tracker of this upload: {', '.join(invalid)}")
+
+    try:
+        validated_path = paths_mod._validate_execution_path(item_path)
+        paths_mod._assert_safe_resolved_path(validated_path)
+        if paths_mod._is_generated_queue(validated_path):
+            raise ValueError("Nested queues are not allowed")
+        retry_args = retry_arguments(cast(list[str], process_state.get("retry_args") or []), item_args, selected, anon=anon)
+        validated_args = paths_mod._validate_upload_assistant_args(retry_args)
+    except (OSError, ValueError, TypeError) as err:
+        raise RetryUnavailable(400, "The release path or arguments are no longer valid") from err
+
+    command = [sys.executable, "-u", str(context_mod.CODE_DIR / "upload.py"), validated_path, *validated_args]
+    env = processes_mod._webui_subprocess_env()
+    env[ROOTS_ENV] = json.dumps(paths_mod._get_browse_roots())
+    env.pop(QUEUE_ENV, None)
+    env.pop(QUEUE_HASH_ENV, None)
+    env[GUI_ITEM_POSITION_ENV] = f"{item}/{item_total}"
+    env[GUI_RETRY_TRACKERS_ENV] = ",".join(selected)
+    content_paths = frozenset({os.path.normcase(os.path.realpath(validated_path))})
+
+    with session_state_mod.active_processes_lock:
+        if (
+            session_state_mod.active_processes.get(session_id) is not process_state
+            or session_state_mod._session_is_running(process_state)
+            or process_state.get("run_token") != selected_run_token
+        ):
+            raise RetryUnavailable(409, "Session changed; reload and try again")
+        conflict = session_state_mod._execution_conflict_locked(session_id, content_paths)
+        if conflict is not None:
+            raise RetryUnavailable(409, conflict[1])
+        now = time.time()
+        with sessions_mod._session_condition(process_state):
+            # The snapshot above may predate a retry that started and finished in
+            # between under the same token; only reserve trackers that still failed.
+            still_failed = failed_trackers(process_state, item)
+            if process_state.get("run_token") != selected_run_token or not still_failed.issuperset(selected):
+                raise RetryUnavailable(409, "Session changed; reload and try again")
+            due = process_state.get("auto_retry_due")
+            if isinstance(due, dict):
+                cast(dict[int, float], due).pop(item, None)
+            if automatic:
+                counts = process_state.get("auto_retry_counts")
+                if not isinstance(counts, dict):
+                    counts = {}
+                    process_state["auto_retry_counts"] = counts
+                counts[item] = int(cast(dict[int, int], counts).get(item, 0)) + 1
+            process_state.update(
+                {
+                    "run_token": secrets.token_hex(8),
+                    "mode": "starting",
+                    "process": None,
+                    "launch": (command, Path(context_mod.STATE_DIR), env),
+                    "execution_path": validated_path,
+                    "content_paths": content_paths,
+                    "scheduled": False,
+                    "progress": {},
+                    "awaiting_input": False,
+                    "input_type": None,
+                    "finished": False,
+                    "exit_code": None,
+                    "finished_at": None,
+                    "awaiting_since": now,
+                    "last_input_at": now,
+                    "detached_at": now,
+                }
+            )
+
+    # Item arguments never appeared in the original command line and may hold secrets.
+    command_str = redact_command(command)
+    console.print(f"Retrying trackers {', '.join(selected)} for session {session_id}: {command_str}", markup=False)
+    retry_event: dict[str, object] = {"type": "retry", "item": item, "trackers": selected}
+    if automatic:
+        retry_event["auto"] = True
+    sessions_mod._publish_session_event(process_state, retry_event)
+    sessions_mod._publish_session_event(process_state, {"type": "system", "data": f"Executing: {command_str}"})
+    try:
+        sessions_mod._launch_session(session_id, process_state)
+    except Exception as err:
+        console.print(f"Could not start tracker retry for session {session_id}: {err}", markup=False)
+        sessions_mod._publish_session_event(process_state, {"type": "error", "data": "Execution error"})
+        sessions_mod._finish_session(process_state, None)
+        raise RetryUnavailable(500, "Could not start the retry") from err
+    return selected

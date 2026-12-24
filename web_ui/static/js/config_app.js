@@ -967,6 +967,8 @@ const SCREENSHOT_OVERLAY_CHOICES = {
 const DISPLAY_LABEL_OVERRIDES = {
   webui_keep_uploads_on_disconnect: "Keep Uploads on Disconnect",
   webui_unattended_prompt_timeout: "Unattended Prompt Timeout (minutes)",
+  webui_auto_retry_delay: "Auto Retry Delay (minutes)",
+  webui_auto_retry_attempts: "Auto Retry Attempts",
   frame_overlay: "Enable Frame Overlay",
   overlay_position: "Alignment",
   overlay_layout: "Layout",
@@ -2621,6 +2623,8 @@ function ConfigLeafEditor({
       "custom_layout",
       "screens_per_row",
       "webui_unattended_prompt_timeout",
+      "webui_auto_retry_delay",
+      "webui_auto_retry_attempts",
     ];
     return numericFields.includes(key);
   };
@@ -2664,6 +2668,10 @@ function ConfigLeafEditor({
     switch (key) {
       case "webui_unattended_prompt_timeout":
         return 60;
+      case "webui_auto_retry_delay":
+        return 0;
+      case "webui_auto_retry_attempts":
+        return 1;
       case "mkbrr_threads":
       case "rehash_cooldown":
         return 0;
@@ -2995,6 +3003,20 @@ function ConfigLeafEditor({
             min: 0,
             max: Number.MAX_SAFE_INTEGER,
             step: "any",
+            rejectOutOfRange: true,
+          };
+        case "webui_auto_retry_delay":
+          return {
+            min: 0,
+            max: Number.MAX_SAFE_INTEGER,
+            step: "any",
+            rejectOutOfRange: true,
+          };
+        case "webui_auto_retry_attempts":
+          return {
+            min: 0,
+            max: 100,
+            step: 1,
             rejectOutOfRange: true,
           };
         case "tracker_pass_checks":

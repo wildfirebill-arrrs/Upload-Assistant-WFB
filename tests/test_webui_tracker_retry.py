@@ -480,6 +480,63 @@ def test_pending_result_does_not_replace_the_last_terminal_result() -> None:
     assert tracker_retry.failed_trackers(state, 1) == set()
 
 
+def test_failed_trackers_are_retried_automatically_after_the_delay(harness, monkeypatch) -> None:
+    import web_ui.auto_retry as auto_retry
+
+    release, launches, finished_run = harness
+    monkeypatch.setattr(webui_sessions, "_webui_auto_retry_settings", lambda: (60.0, 1))
+    monkeypatch.setattr(auto_retry, "ensure_worker", lambda: None)
+    finished_run("auto", "--debug", ("FAKE", "failed"), ("OTHER", "success"))
+    state = webui_session_state.active_processes["auto"]
+    due = state["auto_retry_due"]
+    assert set(due) == {1}
+
+    assert auto_retry.run_due_auto_retries(now=due[1] - 1) == []
+    assert len(launches) == 1
+
+    assert auto_retry.run_due_auto_retries(now=due[1] + 1) == [("auto", 1, ["FAKE"])]
+    command, env, process = launches[-1]
+    assert command[3:] == [release, "--debug", "--trackers", "FAKE", "--trackers-pass", "1"]
+    assert env[webui_events.GUI_RETRY_TRACKERS_ENV] == "FAKE"
+
+    process.stdout.feed(_gui_line(kind="item", index=1, total=1, name=RELEASE))
+    process.stdout.feed(_gui_line(kind="tracker", tracker="FAKE", status="failed", item=1))
+    process.exit(0)
+    _wait_for(lambda: state.get("finished") is True)
+
+    assert state["auto_retry_counts"][1] == 1
+    assert not state["auto_retry_due"]
+    assert auto_retry.run_due_auto_retries(now=time.time() + 3600) == []
+    assert len(launches) == 2
+
+
+def test_auto_retry_is_off_when_the_delay_is_zero(harness, monkeypatch) -> None:
+    import web_ui.auto_retry as auto_retry
+
+    _release, launches, finished_run = harness
+    monkeypatch.setattr(webui_sessions, "_webui_auto_retry_settings", lambda: (0.0, 1))
+    finished_run("auto-off", "", ("FAKE", "failed"))
+    state = webui_session_state.active_processes["auto-off"]
+
+    assert not state["auto_retry_due"]
+    assert auto_retry.run_due_auto_retries(now=time.time() + 3600) == []
+    assert len(launches) == 1
+
+
+def test_auto_retry_does_not_retry_a_tracker_that_accepted_the_upload(harness, monkeypatch) -> None:
+    import web_ui.auto_retry as auto_retry
+
+    _release, launches, finished_run = harness
+    monkeypatch.setattr(webui_sessions, "_webui_auto_retry_settings", lambda: (60.0, 1))
+    monkeypatch.setattr(auto_retry, "ensure_worker", lambda: None)
+    finished_run("auto-accepted", "", ("FAKE", "failed"), torrent_id="4242")
+    state = webui_session_state.active_processes["auto-accepted"]
+
+    assert not state["auto_retry_due"]
+    assert auto_retry.run_due_auto_retries(now=time.time() + 3600) == []
+    assert len(launches) == 1
+
+
 def test_interrupted_retry_leaves_the_tracker_retryable(harness) -> None:
     _release, launches, finished_run = harness
     finished_run("interrupted", "--trackers FAKE", ("FAKE", "failed"))
