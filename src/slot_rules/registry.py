@@ -23,9 +23,13 @@ from src.slot_rules.trackers.lst import LstSlotRules
 from src.slot_rules.trackers.luminarr import LuminarrSlotRules
 from src.slot_rules.trackers.orpheus import SLOT_DECISION_KEY as ORPHEUS_SLOT_DECISION_KEY
 from src.slot_rules.trackers.seedcore import SLOT_DECISION_KEY as SEEDCORE_SLOT_DECISION_KEY
+from src.slot_rules.trackers.seedcore import SeedCoreSlotRules
 from src.slot_rules.trackers.simple import DreadVaultSlotRules, MTeamSlotRules, SeedpoolSlotRules, TorrentLeechSlotRules
 from src.slot_rules.trackers.ulcx import UlcxSlotRules
 from src.slot_rules.trackers.webproviders import HomieHelpDeskSlotRules, SkipTheCommercialsSlotRules
+
+# Trackers with a site slot check that also need local slot rules from the search results.
+LOCAL_SLOT_RULES: dict[str, type[SlotRules]] = {SeedCoreSlotRules.TRACKER: SeedCoreSlotRules}
 
 SLOT_RULES: dict[str, type[SlotRules]] = {
     rules.TRACKER: rules
@@ -67,7 +71,8 @@ def slot_rules_enabled(config: Mapping[str, Any]) -> bool:
 
 
 def has_slot_rules(tracker: str) -> bool:
-    return tracker.upper() in SLOT_RULES
+    name = tracker.upper()
+    return name in SLOT_RULES or name in LOCAL_SLOT_RULES
 
 
 def slot_rules_apply(meta: Meta, config: Mapping[str, Any]) -> bool:
@@ -90,6 +95,15 @@ async def _provider(name: str) -> str | None:
     return service or None
 
 
+def _prefer_decision(local: SlotDecision | None, site: SlotDecision | None) -> SlotDecision | None:
+    """Use the stricter answer: the local slot check and the site's own slot check both apply."""
+    if local is None:
+        return site
+    if site is not None and site.verdict is Verdict.BLOCK and local.verdict is not Verdict.BLOCK:
+        return site
+    return local
+
+
 async def evaluate_slots(dupes: Sequence[DupeInput], meta: Meta, tracker: str, config: Mapping[str, Any]) -> SlotDecision | None:
     """Return the tracker's slot recommendation, or ``None`` to use the basic dupe check.
 
@@ -101,11 +115,16 @@ async def evaluate_slots(dupes: Sequence[DupeInput], meta: Meta, tracker: str, c
         # The music tracker evaluates its own release group during the search.
         stored = meta.get(MUSIC_SLOT_RULES[tracker])
         return stored if meta.category == "MUSIC" and slot_rules_enabled(config) and isinstance(stored, SlotDecision) else None
-    if tracker in SITE_SLOT_DECISIONS:
-        stored = meta.get(SITE_SLOT_DECISIONS[tracker])
-        return stored if slot_rules_apply(meta, config) and isinstance(stored, SlotDecision) else None
-    rules_cls = SLOT_RULES.get(tracker)
-    if rules_cls is None or not slot_rules_apply(meta, config):
+    site_decision: SlotDecision | None = None
+    site_key = SITE_SLOT_DECISIONS.get(tracker)
+    if site_key is not None and slot_rules_apply(meta, config):
+        stored = meta.get(site_key)
+        if isinstance(stored, SlotDecision):
+            site_decision = stored
+    rules_cls = SLOT_RULES.get(tracker) or LOCAL_SLOT_RULES.get(tracker)
+    if rules_cls is None:
+        return site_decision
+    if not slot_rules_apply(meta, config):
         return None
     # Trackers that search the whole title keep the full list for slot rules.
     title_releases = meta.get(f"{tracker}_title_releases")
@@ -142,11 +161,17 @@ async def evaluate_slots(dupes: Sequence[DupeInput], meta: Meta, tracker: str, c
         if season_packs and (decision is None or decision.verdict is not Verdict.BLOCK):
             conflicts = [*season_packs, *(profile for profile in existing if decision and profile.entry in decision.conflicts)]
             decision = rules.decision(Verdict.REVIEW, "A season pack that contains this episode is already on the site.", conflicts)
+        decision = _prefer_decision(decision, site_decision)
+        if tracker in SITE_SLOT_DECISIONS and decision is not None and decision.verdict is Verdict.BLOCK:
+            status = meta.tracker_status.setdefault(tracker, {})
+            status["no_bypass"] = True
+            slot_label = f" ({decision.slot})" if decision.slot else ""
+            status["status_message"] = f"{decision.reason}{slot_label}"
         if meta.debug:
             logger.debug(f"[slot rules] {tracker}: upload={upload}")
             logger.debug(f"[slot rules] {tracker}: decision={decision}")
         return decision
     except Exception as e:
-        # A rules bug must never block an upload decision; fall back to the basic check.
+        # A rules bug must never block an upload decision; fall back to the site slot check or the basic check.
         logger.warning(f"{tracker}: slot rules could not be evaluated ({e}); using the basic dupe check.", extra={"markup": False})
-        return None
+        return site_decision

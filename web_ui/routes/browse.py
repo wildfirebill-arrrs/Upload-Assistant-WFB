@@ -13,6 +13,7 @@ from enum import Enum
 from pathlib import Path
 from typing import NamedTuple
 
+from web_ui import context as context_mod
 from web_ui import paths as paths_mod
 from web_ui import security as security_mod
 from web_ui.context import console
@@ -37,6 +38,24 @@ _SEARCH_PREFETCH_DEPTH = 8
 # Briefly drain already-running prefetches when closing an iterator so fast
 # local scans settle without letting a slow/stalled share block HTTP responses.
 _SEARCH_PREFETCH_DRAIN_TIMEOUT_SECONDS = 0.05
+
+
+def _normalize_browse_path(path: object) -> str:
+    return os.path.normcase(os.path.normpath(str(path or "")))
+
+
+def _mark_uploaded(items: list[BrowseItem]) -> None:
+    """Mark each item that matches a successful upload in the local history."""
+    if not items:
+        return
+    try:
+        from src.upload_history import uploaded_paths
+
+        uploaded = {_normalize_browse_path(path) for path in uploaded_paths(context_mod.STATE_DIR)}
+    except Exception:
+        uploaded = set()
+    for item in items:
+        item["uploaded"] = _normalize_browse_path(item.get("path")) in uploaded
 
 
 class _DirRecord(NamedTuple):
@@ -544,6 +563,7 @@ def browse_roots():
     if bearer and not _token_is_valid(bearer):
         return jsonify({"success": False, "error": "Forbidden (invalid token)"}), 403
 
+    _mark_uploaded(items)
     return jsonify({"items": items, "success": True})
 
 
@@ -672,6 +692,7 @@ def browse_path():
             if not security_mod._verify_csrf_header() or not security_mod._verify_same_origin():
                 return jsonify({"success": False, "error": "CSRF/Origin validation failed"}), 403
 
+        _mark_uploaded(items)
         return jsonify({"items": items, "success": True, "path": path, "count": len(items)})
 
     except Exception as e:
@@ -865,6 +886,7 @@ def browse_search():
                 break
 
         items.extend(files[: max_results - len(items)])
+        _mark_uploaded(items)
         # Sort the selected folders/files alphabetically within each group.
         items.sort(key=lambda x: (0 if x.get("type") == "folder" else 1, (x.get("name") or "").lower()))
 

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from src.get_desc import DescriptionBuilder
 from src.meta import Meta
 from src.trackers.UNIT3D.darkpeers import DarkPeers
 
@@ -289,3 +290,24 @@ def test_darkpeers_rejects_360p_mislabelled_and_unknown_resolutions(resolution: 
     adapter = DarkPeers({"DEFAULT": {"tmdb_api": "test-key"}, "TRACKERS": {"DARKPEERS": {}}})
 
     assert asyncio.run(adapter.validate_video_resolution(meta)) is False
+
+
+def test_darkpeers_description_logo_and_images_use_350px_width():
+    config = {
+        "DEFAULT": {"tmdb_api": "test-key", "add_logo": True, "logo_size": "300"},
+        "TRACKERS": {"DARKPEERS": {}},
+    }
+    adapter = DarkPeers(config)
+    logo = "https://image.tmdb.org/t/p/original/akvifR6OFNL3kfqj9Cos1DX.png"
+    meta = Meta(category="MOVIE", title="Example", logo=logo)
+    description = asyncio.run(adapter.get_description(meta))["description"]
+
+    assert f"[img=350]{logo}[/img]" in description
+    assert "[img=300]" not in description
+    normalized = DescriptionBuilder("DARKPEERS", config).tracker_specific_formats(
+        "DARKPEERS",
+        "[url=https://example.com/a][img=250]https://example.com/a.png[/img][/url][img]https://example.com/b.png[/img]",
+    )
+    assert normalized.count("[img=350]") == 2
+    assert "[img=250]" not in normalized
+    assert "[img]" not in normalized

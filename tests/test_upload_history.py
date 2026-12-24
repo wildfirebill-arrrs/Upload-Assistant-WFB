@@ -266,6 +266,22 @@ def _record(history_database, **overrides):
     return upload_history.record_item(record, history_database.parent.parent)
 
 
+def test_uploaded_paths_lists_only_successful_uploads(history_on):
+    _record(history_on, path="/media/Fictional.Movie.2020")
+    _record(
+        history_on,
+        path="/media/Fictional.Show.S01",
+        name="Fictional Show S01 720p HDTV-OTHERGROUP",
+        category="TV",
+        outcome="error",
+        trackers=[_tracker("FICT", "failed", message="Timeout")],
+        requests=[],
+    )
+    state_dir = history_on.parent.parent
+
+    assert upload_history.uploaded_paths(state_dir) == {"/media/Fictional.Movie.2020"}
+
+
 def test_listing_filters_paginates_and_counts(history_on):
     _record(history_on)
     _record(

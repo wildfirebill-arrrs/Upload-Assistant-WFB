@@ -1003,6 +1003,16 @@ def _row_dict(columns: tuple[str, ...], row: tuple[Any, ...]) -> dict[str, Any]:
     return item
 
 
+def uploaded_paths(state_dir: str | Path | None = None) -> set[str]:
+    """Return the paths of history entries with at least one successful upload."""
+    path = database_path(state_dir)
+    if not database_available(path):
+        return set()
+    with closing(connect_app_db(path)) as db:
+        rows = db.execute("SELECT DISTINCT path FROM history_items WHERE outcome = ?", ("success",)).fetchall()
+    return {str(row[0]) for row in rows if row and row[0]}
+
+
 def list_items(
     state_dir: str | Path | None = None,
     *,

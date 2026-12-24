@@ -209,6 +209,7 @@ class BrowseItem(TypedDict, total=False):
     subtitle: str  # Optional hint  (eg, when parent path when names collide)
     mtime: float
     size: int
+    uploaded: bool
 
 
 def _get_browse_roots() -> list[str]:

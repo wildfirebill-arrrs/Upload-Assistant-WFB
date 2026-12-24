@@ -79,6 +79,12 @@ test("file-browser persistence, restoration, refresh and execution outcomes", as
     by: "size",
     order: "desc",
   });
+  saved.set(context.FILE_BROWSER_SORT_KEY, "uploaded-desc");
+  assert.deepEqual(plain(context.getStoredFileBrowserSort()), {
+    by: "uploaded",
+    order: "desc",
+  });
+  saved.set(context.FILE_BROWSER_SORT_KEY, "size-desc");
   let tree = [];
   const requests = [];
   context.API_BASE = "/api";

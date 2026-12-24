@@ -578,7 +578,7 @@ const getFileBrowserRestorePaths = (paths, roots) => {
 const getStoredFileBrowserSort = () => {
   const storedSort = storage.get(FILE_BROWSER_SORT_KEY) || "name-asc";
   const [by, order] = storedSort.split("-");
-  const validSorts = new Set(["name", "date", "size", "custom"]);
+  const validSorts = new Set(["name", "date", "size", "uploaded", "custom"]);
   const validOrders = new Set(["asc", "desc"]);
   return {
     by: validSorts.has(by) ? by : "name",
@@ -5578,6 +5578,11 @@ function AudionutsUAGUI() {
         valA = a.size || 0;
         valB = b.size || 0;
         return sortOrder === "asc" ? valA - valB : valB - valA;
+      } else if (sortBy === "uploaded") {
+        valA = a.uploaded ? 1 : 0;
+        valB = b.uploaded ? 1 : 0;
+        if (valA !== valB) return sortOrder === "asc" ? valA - valB : valB - valA;
+        return (a.name || "").toLowerCase().localeCompare((b.name || "").toLowerCase());
       }
       return 0;
     });
@@ -5661,6 +5666,8 @@ function AudionutsUAGUI() {
             <option value="date-asc">Date Modified (Oldest)</option>
             <option value="size-desc">Size (Largest)</option>
             <option value="size-asc">Size (Smallest)</option>
+            <option value="uploaded-desc">Uploaded First</option>
+            <option value="uploaded-asc">Not Uploaded First</option>
             <option value="custom-asc">Custom</option>
           </select>
           {sortBy === "custom" && (
@@ -6466,6 +6473,11 @@ function AudionutsUAGUI() {
                   ) : null}
                   {item.subtitle ? (
                     <span title={item.subtitle}>• {item.subtitle}</span>
+                  ) : null}
+                  {item.uploaded ? (
+                    <span className="text-green-500">• Uploaded</span>
+                  ) : sortBy === "uploaded" ? (
+                    <span>• Not uploaded</span>
                   ) : null}
                 </span>
               </span>

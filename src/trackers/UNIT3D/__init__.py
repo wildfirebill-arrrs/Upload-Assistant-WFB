@@ -783,6 +783,26 @@ class UNIT3D:
         """Build form fields and file parts, allowing trackers to repeat multipart names."""
         return await self.get_data(meta), list((await self.get_additional_files(meta)).items())
 
+    @staticmethod
+    def upload_failure_message(response_data: dict[str, Any]) -> str:
+        """The site's error message plus its field errors (UNIT3D stores them under ``data``)."""
+        message = str(response_data.get("message") or "Unknown error")
+        data = response_data.get("data")
+        details = ""
+        if isinstance(data, dict):
+            lines: list[str] = []
+            for field, messages in data.items():
+                values = [str(value) for value in messages] if isinstance(messages, (list, tuple)) else [str(messages)]
+                text = "; ".join(value for value in values if value)
+                if text:
+                    lines.append(f"{field}: {text}")
+            details = " | ".join(lines)
+        elif isinstance(data, (list, tuple)):
+            details = "; ".join(str(item) for item in data if str(item))
+        elif isinstance(data, str):
+            details = data.strip()
+        return f"{message} - {details}" if details else message
+
     async def upload(self, meta: Meta) -> bool:
         fields, attachments = await self.get_upload_payload(meta)
         data = payload_preview.apply_payload_edits(meta, self.tracker, fields)
@@ -821,7 +841,7 @@ class UNIT3D:
 
                         # Verify API success before proceeding
                         if not response_data.get("success"):
-                            error_msg = response_data.get("message", "Unknown error")
+                            error_msg = self.upload_failure_message(response_data)
                             meta.tracker_status[self.tracker]["status_message"] = f"API error: {error_msg}"
                             logger.info(f"{self.tracker}: [yellow]Upload to {self.tracker} failed: {error_msg}[/yellow]")
                             return False

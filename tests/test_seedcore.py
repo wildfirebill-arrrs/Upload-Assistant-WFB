@@ -12,7 +12,7 @@ import pytest
 from src.meta import Meta
 from src.slot_rules.models import Verdict
 from src.slot_rules.registry import evaluate_slots
-from src.slot_rules.trackers.seedcore import SLOT_DECISION_KEY
+from src.slot_rules.trackers.seedcore import SLOT_DECISION_KEY, site_decision
 from src.trackers.UNIT3D import UNIT3D
 from src.trackers.UNIT3D.api_helpers import reset_unsupported_slot_urls
 from src.trackers.UNIT3D.seedcore import SeedCore
@@ -190,7 +190,7 @@ def test_description_follows_the_site_layout():
     description = asyncio.run(tracker().get_description(meta))["description"]
 
     def shot(n: int) -> str:
-        return f"[url=https://img.example/{n}.png][img=700]https://img.example/{n}.png[/img][/url]"
+        return f"[url=https://img.example/{n}.png][img=350]https://img.example/{n}.png[/img][/url]"
 
     assert description == (
         "[center][size=6][b]GLADIATOR.II.2024.1080P.WEB-DL.DDP5.1.H.264-GRP[/b][/size][/center]\n\n"
@@ -268,8 +268,10 @@ def checked(**fields: Any) -> Meta:
         {"basename_no_ext": "Film.2024.HDCAM.x264-GRP"},
         {"basename_no_ext": "Film.2024.1080p.TELESYNC.x264-GRP"},
         {"basename_no_ext": "Film.2024.2160p.UPSCALED.WEB-DL.x265-GRP"},
+        {"basename_no_ext": "Film.2024.1080p.HC.WEB-DL.x264-GRP"},
+        {"basename_no_ext": "Film.2024.1080p.HARDSUB.WEB-DL.x264-GRP"},
+        {"basename_no_ext": "Film.2024.1080p.WEB-DL.HARDCODEDSUB.x264-GRP"},
         {"filelist": ["/data/Film/film.part1.rar", "/data/Film/film.r00"]},
-        {"tag": ""},
         {"screens": 4},
     ],
 )
@@ -279,6 +281,66 @@ def test_checks_stop_what_the_site_rejects_or_holds_back(fields):
 
 def test_checks_pass_a_clean_release():
     assert asyncio.run(tracker().get_additional_checks(checked())) is True
+
+
+def video_track(**fields: Any) -> dict[str, Any]:
+    return {"media": {"track": [{"@type": "Video", **fields}]}}
+
+
+@pytest.mark.parametrize(
+    ("resolution", "encode", "format", "track"),
+    [
+        ("720p", " x264", "AVC", {"Format": "AVC", "BitRate": "1150000"}),
+        ("720p", " x264", "AVC", {"Format": "AVC", "BitRate": "1499000"}),
+        ("1080p", " x264", "AVC", {"Format": "AVC", "BitRate": "2534006"}),
+        ("1080p", " x264", "AVC", {"Format": "AVC", "BitRate": {}, "BitRate_Nominal": "2250000"}),
+        ("1080p", " x264", "AVC", {"Format": "AVC", "BitRate": "2999000"}),
+        ("1080p", " x265", "HEVC", {"Format": "HEVC", "BitRate": "2020000"}),
+        ("1080p", " AV1", "AV1", {"Format": "AV1", "BitRate": "1000000"}),
+        ("2160p", " x265", "HEVC", {"Format": "HEVC", "BitRate": "7900000"}),
+        ("2160p", " x264", "AVC", {"Format": "AVC", "BitRate": "1000000"}),
+    ],
+)
+def test_low_bitrate_uploads_are_skipped_before_upload(resolution, encode, format, track):
+    meta = checked(resolution=resolution, video_encode=encode, video_codec=format, mediainfo=video_track(**track))
+
+    assert tracker().low_bitrate_message(meta) is not None
+    assert asyncio.run(tracker().get_additional_checks(meta)) is False
+
+
+def test_low_bitrate_skip_message_names_the_bitrate_and_minimum(caplog):
+    meta = checked(resolution="1080p", video_encode=" x264", video_codec="AVC", mediainfo=video_track(Format="AVC", BitRate="2534006"))
+
+    with caplog.at_level("INFO"):
+        assert asyncio.run(tracker().get_additional_checks(meta)) is False
+    assert "the video bitrate is 2.53 Mbps; SeedCore requires at least 3 Mbps for 1080p video" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("resolution", "encode", "format", "track"),
+    [
+        ("720p", " x264", "AVC", {"Format": "AVC", "BitRate": "1500000"}),
+        ("1080p", " x264", "AVC", {"Format": "AVC", "BitRate": "3000000"}),
+        ("1080p", " x265", "HEVC", {"Format": "HEVC", "BitRate": "3000000"}),
+        ("1080p", " AV1", "AV1", {"Format": "AV1", "BitRate": "3000000"}),
+        ("1080p", " x264", "AVC", {"Format": "AVC", "BitRate": {}}),
+        ("2160p", " x265", "HEVC", {"Format": "HEVC", "BitRate": "8000000"}),
+        ("2160p", " AV1", "AV1", {"Format": "AV1", "BitRate": "8000000"}),
+        ("2160p", " x265", "HEVC", {"Format": "HEVC", "BitRate": {}}),
+        ("4320p", " x265", "HEVC", {"Format": "HEVC", "BitRate": "1000000"}),
+    ],
+)
+def test_low_bitrate_check_passes_other_uploads(resolution, encode, format, track):
+    meta = checked(resolution=resolution, video_encode=encode, video_codec=format, mediainfo=video_track(**track))
+
+    assert asyncio.run(tracker().get_additional_checks(meta)) is True
+
+
+def test_a_release_without_a_group_gets_nogroup():
+    meta = checked(tag="", basename_no_ext="Film.2024.1080p.WEB-DL.DDP5.1.H.264")
+
+    assert name(meta) == "Film.2024.1080p.WEB-DL.DDP5.1.H.264-nogroup"
+    assert asyncio.run(tracker().get_additional_checks(meta)) is True
 
 
 def test_search_drops_the_type_filter_because_ro_types_share_a_slot():
@@ -361,14 +423,110 @@ def test_a_free_slot_allows_the_upload(monkeypatch, payload):
 
 
 @pytest.mark.parametrize("slot", [FakeResponse(404, {"message": "Not found"}), FakeResponse(200, {"message": "?"}), FakeResponse(200, ValueError("not json"))])
-def test_no_answer_leaves_the_basic_dupe_check(monkeypatch, slot):
-    meta = video(tmdb=558449)
+def test_no_answer_uses_the_local_slot_check(monkeypatch, slot):
+    meta = slot_meta(tmdb=558449)
 
     calls = search(monkeypatch, slot, meta)
 
     assert any(url.endswith("/check-slot") for url, _params in calls)
     assert SLOT_DECISION_KEY not in meta
-    assert asyncio.run(evaluate_slots([], meta, "SEEDCORE", {"DEFAULT": {}})) is None
+    decision = asyncio.run(evaluate_slots([], meta, "SEEDCORE", {"DEFAULT": {}}))
+    assert decision is not None
+    assert decision.verdict is Verdict.ALLOW
+
+
+def slot_meta(**fields: Any) -> Meta:
+    values: dict[str, Any] = {
+        "category": "MOVIE",
+        "name": "Film.2024.1080p.WEB-DL.DDP5.1.H.264-GRP",
+        "type": "WEBDL",
+        "resolution": "1080p",
+        "video_encode": "H.264",
+        "hdr": "",
+        "basename_no_ext": "Film.2024.1080p.WEB-DL.DDP5.1.H.264-GRP",
+        "tag": "-GRP",
+    }
+    values.update(fields)
+    return Meta(**values)
+
+
+@pytest.mark.parametrize(
+    ("upload", "existing", "verdict"),
+    [
+        ({}, "Other.Film.2024.1080p.AMZN.WEB-DL.DDP5.1.H.264-OTHER", Verdict.BLOCK),
+        ({}, "Other.Film.2024.1080p.AMZN.WEB-DL.DDP5.1.H.265-OTHER", Verdict.BLOCK),
+        ({}, "Other.Film.2024.720p.AMZN.WEB-DL.DDP5.1.H.265-OTHER", Verdict.BLOCK),
+        ({}, "Other.Film.2024.2160p.AMZN.WEB-DL.DDP5.1.H.265-OTHER", Verdict.BLOCK),
+        ({"video_encode": "H.265", "name": "Film.2024.1080p.WEB-DL.DDP5.1.H.265-GRP"}, "Other.Film.2024.1080p.WEB-DL.DDP5.1.H.265-OTHER", Verdict.BLOCK),
+        ({"video_encode": "AV1", "name": "Film.2024.1080p.WEB-DL.DDP5.1.AV1-GRP"}, "Other.Film.2024.1080p.WEB-DL.DDP5.1.AV1-OTHER", Verdict.BLOCK),
+        ({"video_encode": "H.265", "hdr": "HDR10", "name": "Film.2024.1080p.HDR.WEB-DL.DDP5.1.H.265-GRP"}, "Other.Film.2024.1080p.WEB-DL.DDP5.1.H.265-OTHER", Verdict.ALLOW),
+        ({"video_encode": "H.265", "hdr": "HDR10", "name": "Film.2024.1080p.HDR.WEB-DL.DDP5.1.H.265-GRP"}, "Other.Film.2024.1080p.HDR.WEB-DL.DDP5.1.H.265-OTHER", Verdict.BLOCK),
+        ({"video_encode": "H.265", "hdr": "DV", "name": "Film.2024.1080p.DV.WEB-DL.DDP5.1.H.265-GRP"}, "Other.Film.2024.1080p.HDR.WEB-DL.DDP5.1.H.265-OTHER", Verdict.ALLOW),
+        ({"video_encode": "H.265", "hdr": "DV", "name": "Film.2024.1080p.DV.WEB-DL.DDP5.1.H.265-GRP"}, "Other.Film.2024.1080p.DV.WEB-DL.DDP5.1.H.265-OTHER", Verdict.BLOCK),
+        ({"edition": "Extended", "name": "Film.2024.Extended.1080p.WEB-DL.DDP5.1.H.264-GRP"}, "Other.Film.2024.1080p.WEB-DL.DDP5.1.H.264-OTHER", Verdict.BLOCK),
+        ({"type": "REMUX", "name": "Film.2024.1080p.BluRay.REMUX.AVC-GRP"}, "Other.Film.2024.1080p.WEB-DL.DDP5.1.H.264-OTHER", Verdict.ALLOW),
+        ({"type": "ENCODE", "name": "Film.2024.1080p.BluRay.x264-GRP", "video_encode": "x264"}, "Other.Film.2024.1080p.WEB-DL.DDP5.1.H.264-OTHER", Verdict.ALLOW),
+        ({"type": "ENCODE", "name": "Film.2024.1080p.BluRay.x264-GRP", "video_encode": "x264"}, "Other.Film.2024.1080p.BluRay.x264-OTHER", Verdict.BLOCK),
+        ({"type": "WEBRIP", "name": "Film.2024.1080p.WEBRip.x264-GRP", "video_encode": "x264"}, "Other.Film.2024.1080p.WEB-DL.DDP5.1.H.265-OTHER", Verdict.BLOCK),
+        ({"category": "TV", "tv_pack": True, "season": "S01", "name": "Show.S01.1080p.WEB-DL.DDP5.1.H.264-GRP"}, "Other.Show.S01E04.1080p.WEB-DL.DDP5.1.H.264-OTHER", Verdict.ALLOW),
+        ({"category": "TV", "tv_pack": True, "season": "S01", "name": "Show.S01.1080p.WEB-DL.DDP5.1.H.264-GRP"}, "Other.Show.S01.2160p.WEB-DL.DDP5.1.H.264-OTHER", Verdict.BLOCK),
+        ({"category": "TV", "season": "S01", "episode": "E04", "episode_int": 4, "name": "Show.S01E04.1080p.WEB-DL.DDP5.1.H.264-GRP"}, "Other.Show.S01E04.1080p.WEB-DL.DDP5.1.H.264-OTHER", Verdict.BLOCK),
+        ({"category": "TV", "season": "S01", "episode": "E04", "episode_int": 4, "name": "Show.S01E04.1080p.WEB-DL.DDP5.1.H.264-GRP"}, "Other.Show.S01E05.1080p.WEB-DL.DDP5.1.H.264-OTHER", Verdict.ALLOW),
+    ],
+)
+def test_seedcore_release_slot_dupes(upload, existing, verdict):
+    decision = asyncio.run(evaluate_slots([{"name": existing}], slot_meta(**upload), "SEEDCORE", {"DEFAULT": {}}))
+
+    assert decision is not None
+    assert decision.verdict is verdict
+    if verdict is Verdict.BLOCK:
+        assert decision.conflicts == [{"name": existing}]
+
+
+def test_seedcore_local_slot_block_wins_over_a_free_site_answer():
+    meta = slot_meta()
+    meta[SLOT_DECISION_KEY] = site_decision(True)
+
+    decision = asyncio.run(evaluate_slots([{"name": "Other.Film.2024.1080p.WEB-DL.DDP5.1.H.264-OTHER"}], meta, "SEEDCORE", {"DEFAULT": {}}))
+
+    assert decision is not None
+    assert decision.verdict is Verdict.BLOCK
+
+
+def test_seedcore_site_slot_block_is_kept_when_local_slot_is_free():
+    meta = slot_meta()
+    meta[SLOT_DECISION_KEY] = site_decision(False, "Slot taken by an existing release")
+
+    decision = asyncio.run(evaluate_slots([], meta, "SEEDCORE", {"DEFAULT": {}}))
+
+    assert decision is meta[SLOT_DECISION_KEY]
+    assert decision.verdict is Verdict.BLOCK
+    status = meta.tracker_status["SEEDCORE"]
+    assert status["no_bypass"] is True
+    assert "Slot taken by an existing release" in status["status_message"]
+
+
+def test_seedcore_same_slot_block_is_a_hard_block_without_a_prompt(monkeypatch):
+    from src.uphelper import UploadHelper
+
+    meta = slot_meta()
+    meta["dupe"] = False
+    meta["unattended"] = False
+    decision = asyncio.run(evaluate_slots([{"name": "Other.Film.2024.1080p.WEB-DL.DDP5.1.H.264-OTHER"}], meta, "SEEDCORE", {"DEFAULT": {}}))
+
+    assert decision is not None
+    assert decision.verdict is Verdict.BLOCK
+    status = meta.tracker_status["SEEDCORE"]
+    assert status["no_bypass"] is True
+    assert "SDR · WEB-DL" in status["status_message"]
+
+    async def no_prompt(*_args: Any, **_kwargs: Any) -> bool:
+        raise AssertionError("duplicate prompt must not appear for a SeedCore same-slot block")
+
+    monkeypatch.setattr("src.uphelper.cli_ui.ask_yes_no", no_prompt)
+    helper = UploadHelper({"DEFAULT": {}})
+    is_dupe, _meta = asyncio.run(helper._dupe_check([], meta, "SEEDCORE", decision))
+    assert is_dupe is True
 
 
 def test_discs_are_left_to_the_basic_dupe_check(monkeypatch):
@@ -418,6 +576,58 @@ def test_claims_match_seedcores_own_type_ids(tmp_path, monkeypatch):
     meta = video(base_dir=str(tmp_path), tmdb=123)
 
     assert asyncio.run(setup.check_tracker_claims(meta, "SEEDCORE"))
+
+
+def test_upload_shows_the_sites_validation_details(monkeypatch, tmp_path):
+    torrent = tmp_path / "test.torrent"
+    torrent.write_bytes(b"d4:infod4:name1:aee")
+
+    async def payload(_meta: Meta) -> tuple[dict[str, str], list[Any]]:
+        return {"name": "Film.2024.1080p.BluRay.AAC5.1.x264-nogroup"}, []
+
+    async def base_path(_meta: Meta, _tracker: str, _config: Any) -> Path:
+        return torrent
+
+    class Response:
+        status_code = 200
+        headers: dict[str, str] = {}
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, Any]:
+            return {
+                "success": False,
+                "message": "Validation Error.",
+                "data": {
+                    "torrent": ["Rejected: the video bitrate (2.53 Mbps) is below the minimum of 3 Mbps for 1080p video encoded with AVC or older codecs."],
+                },
+            }
+
+    class Client:
+        async def __aenter__(self) -> Client:
+            return self
+
+        async def __aexit__(self, *_args: Any) -> None:
+            pass
+
+        async def post(self, **_kwargs: Any) -> Response:
+            return Response()
+
+    seedcore = UNIT3D({"DEFAULT": {}, "TRACKERS": {"SEEDCORE": {"api_key": "test-key"}}}, "SEEDCORE")
+    monkeypatch.setattr(seedcore, "get_upload_payload", payload)
+    monkeypatch.setattr(seedcore, "observe_api_key_expiry", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(seedcore.common, "get_base_torrent_path", base_path)
+    monkeypatch.setattr("src.trackers.UNIT3D.httpx.AsyncClient", lambda **_kwargs: Client())
+    meta = video(tracker_status={"SEEDCORE": {}})
+    meta.debug = False
+
+    assert asyncio.run(seedcore.upload(meta)) is False
+    message = meta.tracker_status["SEEDCORE"]["status_message"]
+    assert message == (
+        "API error: Validation Error. - torrent: Rejected: the video bitrate (2.53 Mbps) "
+        "is below the minimum of 3 Mbps for 1080p video encoded with AVC or older codecs."
+    )
 
 
 def test_upload_wraps_the_torrent_in_a_folder_first(monkeypatch):

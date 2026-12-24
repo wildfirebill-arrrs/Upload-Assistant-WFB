@@ -362,8 +362,13 @@ class UploadHelper:
                 prepared_tracker = tracker_factory(config=self.config)
                 season_pack_skip = bool(getattr(prepared_tracker, "reject_episode_if_season_pack_exists", False))
             interactive = (not meta.unattended or meta.unattended_confirm) and not meta.ask_dupe
-            needs_review = bool(dupes) and not season_pack_skip and (meta.dupe is False or (meta.filename_match and meta.file_count_match))
-            if not dupes and slot_decision is not None:
+            tracker_status_map = meta.tracker_status if isinstance(getattr(meta, "tracker_status", None), dict) else {}
+            hard_block = bool(
+                tracker_status_map.get(tracker_name, {}).get("no_bypass")
+                and (dupes or (slot_decision is not None and slot_decision.verdict is Verdict.BLOCK))
+            )
+            needs_review = False if hard_block else bool(dupes) and not season_pack_skip and (meta.dupe is False or (meta.filename_match and meta.file_count_match))
+            if not hard_block and not dupes and slot_decision is not None:
                 needs_review = meta.dupe is False and (slot_decision.verdict is Verdict.BLOCK or (slot_decision.verdict is Verdict.REVIEW and bool(slot_decision.conflicts)))
                 if not needs_review and meta.dupe is False and trump_reports.slot_trumps(slot_decision):
                     # Slot rules found a release the upload replaces: the trump question is a review.
@@ -524,7 +529,8 @@ class UploadHelper:
         dupes_list: list[DupeEntry | str] = dupes
         upload: bool = False
         _no_bypass = meta.tracker_status.get(tracker_name, {}) if isinstance(getattr(meta, "tracker_status", None), dict) else {}
-        if dupes_list and _no_bypass.get("no_bypass"):
+        slot_block = slot_decision is not None and slot_decision.verdict is Verdict.BLOCK
+        if (dupes_list or slot_block) and _no_bypass.get("no_bypass"):
             logger.info(f"{tracker_name}: hard block - {_no_bypass.get('status_message', 'upload blocked')}", extra={"markup": False})
             return True, meta
         # A trump plan only comes from this review.

@@ -67,11 +67,14 @@ _UPLOAD_FIELDS = frozenset(
 
 SCREENSHOTS = 6
 SCREENSHOTS_PER_ROW = 3
-SCREENSHOT_WIDTH = 700
+SCREENSHOT_WIDTH = 350
+# Minimum video bitrate in kbps for each resolution.
+_MIN_VIDEO_BITRATE_KBPS = {"720p": 1500, "1080p": 3000, "2160p": 8000}
 _UHD = frozenset({"2160p", "4320p"})
 _SD = frozenset({"360p", "480i", "480p", "540p", "576i", "576p"})
 _ROMANIAN = frozenset({"romanian", "ro", "ron", "rum", "moldavian", "moldovan"})
 _REJECTED_SOURCES = frozenset({"CAM", "HDCAM", "CAMRIP", "TS", "HDTS", "TELESYNC", "TC", "HDTC", "TELECINE", "SCR", "SCREENER", "DVDSCR", "BDSCR", "WEBSCREENER"})
+_HARDCODED_SUBS = frozenset({"HC", "HARDSUB", "HARDSUBS", "HARDCODEDSUB"})
 _ARCHIVE = re.compile(r"\.(?:rar|r\d{2}|zip|7z|tar|gz|bz2|xz)$", re.IGNORECASE)
 _DOCUMENTARY = re.compile(r"\bdocu(?:mentary)?\b", re.IGNORECASE)
 _YOUTUBE_ID = re.compile(r"(?:v=|youtu\.be/|embed/|shorts/)([A-Za-z0-9_-]{11})")
@@ -126,7 +129,7 @@ class SeedCore(UNIT3D):
         "0neshot", "1337x", "1XBET", "24xHD", "300MB", "300MB Movies", "41RGB", "AceAres", "AFG", "AhmadDev", "Anime.Chap", "Anime.Land",
         "Anime.Time", "AnimeDynastyEN", "AnimeKuro", "AnimeRG", "Animesubs", "AnimeTR", "Anitsu", "AniVoid", "AnoZu", "AppleTor", "ArataEnc",
         "AROMA", "AZAZE", "BakedFish", "BARC0DE", "BAUCKLEY", "beAst", "BEN.THE.MEN", "BlackLuster", "Bolly4u", "BONE", "bonkai77", "BRiNK",
-        "C1NEM4", "CameEsp", "Cat66", "CDDHD", "CHD", "Cinemaluxe", "CLEANUP", "Cleo", "CMRG", "COLLECTiVE", "Commie", "CREATiVE24", "CrEwSaDe",
+        "C1NEM4", "CameEsp", "Cat66", "CDDHD", "CHD", "Cinemaluxe", "CLEANUP", "Cleo", "CMRG", "COLLECTiVE", "CREATiVE24", "CrEwSaDe",
         "CTFOH", "DaddySubs", "DARKFLiX", "DBArabic", "DeadFish", "DepraveD", "DKB", "DsunS", "EliteMovieRG", "EMBER", "Emmid", "Erai-raws",
         "ETRG", "ETTV", "EuReKA", "EVO", "ExREN", "ExtraTorrentRG", "EZTV", "FaNGDiNG0", "Feranki1980", "FGT", "Filmyzilla", "FunArts",
         "GalaxyRG", "GalaxyTV", "Ganool", "GERMini", "GHOSTS", "GPTHD", "Hakata.Ramen", "Hall_of_C", "Hatsuyuki", "HAV1T", "HDHUB4U", "HDTime",
@@ -138,7 +141,7 @@ class SeedCore(UNIT3D):
         "Pahe.in", "PATOMiEL", "phazer11", "Plex.Friendly", "PnPSubs", "Polarwindz", "PRODJi", "PSA", "PSArips", "PuyaSubs", "QxR", "Rando235",
         "RARBG", "RARBG.COM", "RARTV", "RBG", "READ.NOTE", "ReinForce", "RiffTrax", "RightShiftBy2", "Rip.Time", "RMTeam", "RMTeamX", "RU4HD",
         "RZeroX", "Samir755", "SanKyuu", "SANTi", "SasukeducK", "sekkusu&ok", "ShAaNiG", "ShieldBearer", "shincaps", "Silence", "SkymoviesHD",
-        "Sokudo", "SpaceFish", "SPHD", "SPWEB", "StrayGods", "STUTTERSHIT", "SubsPlease", "Suki.Desu", "SWTYBLZ", "SyncUP", "Taengoo", "Tamilmv",
+        "Sokudo", "SpaceFish", "SPHD", "SPWEB", "StrayGods", "STUTTERSHIT", "Suki.Desu", "SWTYBLZ", "SyncUP", "Taengoo", "Tamilmv",
         "TamilRockers", "TARTAR", "TeamTurquoize", "TeeWee", "TEKNO3D", "Tenrai.Sensei", "TERMiNAL", "TGx", "Tigole", "ToonsHub", "TorrentGalaxy",
         "Tsundere-Raws", "UNBIASED", "UTR", "Valenciano", "Vegamovies", "VIDEOHOLE", "VipapkStudios", "VISIONPLUSHDR", "VISIONPLUSHDR1000", "VXT",
         "Vyndros", "Wardevil", "WiKi", "Will1869", "worldmkv", "WtF.Anime", "Yabai_Desu_NeRandomRemux", "YakuboEncodes", "YIFY", "youshikibi",
@@ -213,6 +216,8 @@ class SeedCore(UNIT3D):
         if audio and not self.romanian_production(meta) and (meta.original_language or "") != "ro" and "rodubbed" not in name.casefold():
             tag = (meta.tag or "").strip()
             name = f"{name[: -len(tag)]}.RoDubbed{name[-len(tag) :]}" if tag and name.casefold().endswith(tag.casefold()) else f"{name}.RoDubbed"
+        if not (meta.tag or "").strip() and not name.casefold().endswith("-nogroup"):
+            name = f"{name}-nogroup"
         return {"name": name}
 
     def screenshots(self, meta: Meta) -> list[dict[str, Any]]:
@@ -266,21 +271,47 @@ class SeedCore(UNIT3D):
                 logger.info(f"{self.tracker}: [cyan]Uploading the single file inside a top-level folder.[/cyan]")
         return await super().upload(meta)
 
+    def low_bitrate_message(self, meta: Meta) -> str | None:
+        """Why SeedCore refuses a low-bitrate video, or None when it does not."""
+        resolution = str(meta.resolution or "").lower()
+        minimum = _MIN_VIDEO_BITRATE_KBPS.get(resolution)
+        if minimum is None:
+            return None
+        tracks = ((meta.mediainfo or {}).get("media") or {}).get("track") or []
+        video = next((track for track in tracks if isinstance(track, dict) and track.get("@type") == "Video"), {})
+        raw_bitrate = next((video.get(key) for key in ("BitRate", "BitRate_Nominal") if video.get(key) and not isinstance(video.get(key), dict)), None)
+        if raw_bitrate is None:
+            return None
+        try:
+            bitrate_kbps = int(float(str(raw_bitrate))) // 1000
+        except (TypeError, ValueError):
+            return None
+        if bitrate_kbps >= minimum:
+            return None
+        return (
+            f"the video bitrate is {bitrate_kbps / 1000:.2f} Mbps; SeedCore requires at least "
+            f"{minimum / 1000:g} Mbps for {resolution} video"
+        )
+
     async def get_additional_checks(self, meta: Meta) -> bool:
         passed = True
         release = self.release_name(meta)
+        low_bitrate = self.low_bitrate_message(meta)
+        if low_bitrate:
+            logger.info(f"{self.tracker}: [bold red]Skipping upload: {low_bitrate}.[/bold red]")
+            passed = False
         tokens = {token for token in re.split(r"[.\s_\-\[\]()]+", release.upper()) if token}
         if tokens & _REJECTED_SOURCES:
             logger.info(f"{self.tracker}: [bold red]CAM, TS, telesync, telecine and screener sources are rejected.[/bold red]")
+            passed = False
+        if tokens & _HARDCODED_SUBS:
+            logger.info(f"{self.tracker}: [bold red]Releases with hardcoded subtitles (HC, HARDSUB, HARDSUBS, HARDCODEDSUB) are rejected.[/bold red]")
             passed = False
         if any(token.startswith("UPSCAL") for token in tokens):
             logger.info(f"{self.tracker}: [bold red]Upscaled releases are rejected; upload the native resolution.[/bold red]")
             passed = False
         if any(_ARCHIVE.search(path) for path in meta.filelist):
             logger.info(f"{self.tracker}: [bold red]Movies and TV must not contain archives (rar, zip, 7z).[/bold red]")
-            passed = False
-        if not (meta.tag or "").strip():
-            logger.info(f"{self.tracker}: [bold red]No release group found; SeedCore rejects a release without one.[/bold red]")
             passed = False
         if int(meta.screens or 0) < SCREENSHOTS:
             logger.info(f"{self.tracker}: [bold red]SeedCore holds back uploads with fewer than {SCREENSHOTS} screenshots (configured {meta.screens}).[/bold red]")

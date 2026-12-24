@@ -3192,6 +3192,10 @@ class DescriptionBuilder:
             description = bbcode.remove_extra_lines(description)
             for index, comparison in enumerate(comparisons):
                 description = description.replace(f"\x00COMPARISON{index}\x00", comparison)
+            if tracker == "DARKPEERS":
+                # DarkPeers moderation queue requires every image width to be exactly 350 px.
+                # Logos, covers and signatures otherwise inherit smaller default widths.
+                description = re.sub(r"\[img(?:=[^\]]*)?\]", "[img=350]", description, flags=re.IGNORECASE)
             return description
 
         return bbcode.remove_extra_lines(description)

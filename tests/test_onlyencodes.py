@@ -206,8 +206,29 @@ def test_onlyencodes_places_language_after_episode_and_before_cut() -> None:
 
 
 @pytest.mark.parametrize("tag", ["", "-NOGROUP", "-Unknown"])
-def test_onlyencodes_uses_nogrp_without_a_release_group(tag: str) -> None:
+def test_onlyencodes_uses_nogrp_without_a_release_group_and_no_username(tag: str) -> None:
     assert _name(_movie(tag=tag)) == "Movie Title 2025 1080p WEBRip DDP 5.1 x265-NOGRP"
+
+
+@pytest.mark.parametrize("tag", ["", "-NOGROUP", "-Unknown"])
+def test_onlyencodes_uses_username_without_a_release_group(tag: str) -> None:
+    config = {"DEFAULT": {}, "TRACKERS": {"ONLYENCODES": {"username": "WildfireBill"}}}
+    meta = _movie(tag=tag)
+
+    assert asyncio.run(OnlyEncodes(config).get_name(meta))["name"] == "Movie Title 2025 1080p WEBRip DDP 5.1 x265-WildfireBill"
+
+
+def test_onlyencodes_fetches_username_from_api_without_a_release_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    tracker = OnlyEncodes({"DEFAULT": {}, "TRACKERS": {"ONLYENCODES": {"api_key": "key"}}})
+    monkeypatch.setattr(tracker, "_get_username", AsyncMock(return_value="WildfireBill"))
+
+    assert asyncio.run(tracker.get_name(_movie(tag="")))["name"] == "Movie Title 2025 1080p WEBRip DDP 5.1 x265-WildfireBill"
+
+
+def test_onlyencodes_keeps_real_release_group_over_username() -> None:
+    config = {"DEFAULT": {}, "TRACKERS": {"ONLYENCODES": {"username": "WildfireBill"}}}
+
+    assert asyncio.run(OnlyEncodes(config).get_name(_movie()))["name"] == "Movie Title 2025 1080p WEBRip DDP 5.1 x265-RlsGrp"
 
 
 def test_onlyencodes_formats_dvdrip_without_resolution() -> None:

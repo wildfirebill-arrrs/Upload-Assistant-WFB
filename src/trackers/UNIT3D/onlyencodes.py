@@ -2,6 +2,8 @@
 from dataclasses import replace
 from typing import Any, TypeIs
 
+import httpx
+
 from src.console import logger
 from src.get_desc import DescriptionBuilder
 from src.get_name import build_name_components
@@ -191,6 +193,35 @@ class OnlyEncodes(UNIT3D):
         self.config: Config = config
         self.common = Common(config)
         self.rehost_images_manager = RehostImagesManager(config)
+        self._username: str | None = None
+
+    async def _get_username(self, meta: Meta) -> str:
+        """Return the OnlyEncodes account username, from config or the site API."""
+        config_username = str(self.tracker_config.get("username") or "").strip().lstrip("-")
+        if config_username:
+            return config_username
+        if self._username is not None:
+            return self._username
+        if not self.api_key:
+            self._username = ""
+            return self._username
+        headers = {
+            "User-Agent": f"{meta.ua_name} {meta.current_version}".strip() or "Upload-Assistant",
+            "authorization": f"Bearer {self.api_key}",
+            "accept": "application/json",
+        }
+        username = ""
+        try:
+            async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
+                response = await client.get(f"{self.base_url}/api/user", headers=headers)
+                response.raise_for_status()
+                data = response.json()
+                if isinstance(data, dict):
+                    username = str(data.get("username") or "").strip().lstrip("-")
+        except (httpx.HTTPError, ValueError) as e:
+            logger.debug(f"{self.tracker}: could not read the account username: {e}")
+        self._username = username
+        return self._username
 
     async def get_additional_checks(self, meta: Meta) -> bool:
         if not await self.common.check_adult_media_allowed(meta, self.tracker):
@@ -242,7 +273,8 @@ class OnlyEncodes(UNIT3D):
 
         tag_lower = components.tag.lower()
         if not components.tag or any(invalid_tag in tag_lower for invalid_tag in ("nogrp", "nogroup", "unknown", "-unk-")):
-            components = replace(components, tag="-NOGRP")
+            username = await self._get_username(meta)
+            components = replace(components, tag=f"-{username}" if username else "-NOGRP")
 
         oe_name = await build_video_name(meta, ONLYENCODES_NAME_RULES, self.tracker, components) or meta.name
         return {"name": add_incomplete_pack_marker(oe_name, meta, self.tracker)}

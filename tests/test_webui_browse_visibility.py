@@ -92,6 +92,21 @@ def test_listing_and_search_hide_system_entries_and_do_not_descend_into_them(bro
     assert [item["name"] for item in response.json["items"]] == ["$Fictional Visible.txt"]
 
 
+def test_listing_and_search_mark_uploaded_items_from_history(browser, tmp_path, monkeypatch):
+    uploaded_folder = tmp_path / "Uploaded.Movie.2020"
+    uploaded_folder.mkdir()
+    (tmp_path / "New.Movie.2021").mkdir()
+    monkeypatch.setattr("src.upload_history.uploaded_paths", lambda _state_dir=None: {str(uploaded_folder), f"{uploaded_folder}/"})
+
+    response = browser.get("/api/browse", query_string={"path": str(tmp_path)})
+    assert response.status_code == 200
+    assert {item["name"]: item["uploaded"] for item in response.json["items"]} == {"Uploaded.Movie.2020": True, "New.Movie.2021": False}
+
+    response = browser.get("/api/browse_search", query_string={"q": "Movie"})
+    assert response.status_code == 200
+    assert {item["name"]: item["uploaded"] for item in response.json["items"]} == {"Uploaded.Movie.2020": True, "New.Movie.2021": False}
+
+
 @pytest.mark.parametrize("name", ["$recycle.bin", "$RECYCLE.BIN", "SYSTEM VOLUME INFORMATION", ".hidden"])
 def test_known_system_names_are_filtered_case_insensitively_without_reading_them(name):
     assert webui_paths._is_hidden_browse_entry(Path(name))
@@ -236,6 +251,7 @@ def test_listing_never_exposes_retargeted_link_metadata(browser, tmp_path, monke
             "children": [] if directory else None,
             "mtime": link_stat.st_mtime,
             "size": 0 if directory else link_stat.st_size,
+            "uploaded": False,
         }
     ]
 
