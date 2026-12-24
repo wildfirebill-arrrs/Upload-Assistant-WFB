@@ -12,7 +12,7 @@ This changelog lists the local changes in this repository. They apply on top of 
 - WebUI BBCode preview: added a fallback when DOMPurify is missing and when the UNIT3D parser is not loaded.
 - WebUI previews and tracker descriptions: remove lines that mention other tracker names.
 - WebUI poster URL: add the app base path when the poster URL starts with `/api/`.
-- Version label changed to `v5.3.0+dev.73a59d0`.
+- Version label set to `v5.4.1-wfb` for the local release.
 
 ## WebUI file browser
 
