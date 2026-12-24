@@ -87,6 +87,7 @@ _TRACKER_DEFAULT_OVERRIDE_KEYS = (
     "thumbnail_size",
     "tonemapped_header",
     "use_bluray_images",
+    "unwrap_single_file_folder",
     "user_description",
 )
 

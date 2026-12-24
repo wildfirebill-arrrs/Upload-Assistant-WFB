@@ -290,8 +290,15 @@ def _replace_config_value_in_source(source: str, key_path: list[str], new_value:
         raise ValueError("Unable to locate config value position")
 
     lines = source.splitlines(keepends=True)
-    start = sum(len(line) for line in lines[: lineno - 1]) + col_offset
-    end = sum(len(line) for line in lines[: end_lineno - 1]) + end_col_offset
+
+    # AST col_offset/end_col_offset are UTF-8 *byte* offsets, not character indexes.
+    def _byte_offset_to_char(line: str, byte_offset: int) -> int:
+        return len(line.encode("utf-8")[:byte_offset].decode("utf-8"))
+
+    start_char = _byte_offset_to_char(lines[lineno - 1], col_offset)
+    end_char = _byte_offset_to_char(lines[end_lineno - 1], end_col_offset)
+    start = sum(len(line) for line in lines[: lineno - 1]) + start_char
+    end = sum(len(line) for line in lines[: end_lineno - 1]) + end_char
 
     updated_source = f"{source[:start]}{new_value}{source[end:]}"
 
@@ -991,7 +998,23 @@ def _apply_config_update(source: str, example_config: dict[str, Any], data: dict
     elif is_optional_arr_field:
         example_value = ""
     elif example_value is None:
-        raise ValueError("Path not found in example config")
+        # Optional settings may legitimately default to None in example_config.py.
+        _probe: Any = example_config
+        _exists = True
+        for _part in path:
+            if not isinstance(_probe, dict) or _part not in _probe:
+                _exists = False
+                break
+            _probe = _probe[_part]
+        if not _exists:
+            raise ValueError("Path not found in example config")
+        # Optional numeric settings default to None, so infer the type from input.
+        if isinstance(raw_value, str):
+            _text = raw_value.strip()
+            if re.fullmatch(r"[+-]?\d+", _text):
+                raw_value = int(_text)
+            elif re.fullmatch(r"[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?", _text):
+                raw_value = float(_text)
 
     is_webui_prompt_timeout = path == ["DEFAULT", "webui_unattended_prompt_timeout"]
     if is_webui_prompt_timeout:

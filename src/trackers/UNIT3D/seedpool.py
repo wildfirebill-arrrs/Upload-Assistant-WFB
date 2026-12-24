@@ -12,6 +12,9 @@ from src.trackers.UNIT3D import UNIT3D
 
 Config = dict[str, Any]
 
+# 1080 or higher only; no sub-1080 release may be uploaded to SEEDPOOL.
+SEEDPOOL_ALLOWED_RESOLUTIONS = frozenset({"1080p", "1080i", "1440p", "2160p", "4320p", "8640p"})
+
 
 class Seedpool(UNIT3D):
     """
@@ -29,7 +32,8 @@ class Seedpool(UNIT3D):
     supported_categories = ("TV", "MOVIE", "BOOK", "GAME", "MUSIC")
     tracker_urls = ("https://seedpool.org",)
     allows_bloated_audio = True
-    exact_match_only = False
+    allows_dupes = True
+    exact_match_only = True
 
     def __init__(self, config: Config) -> None:
         super().__init__(config, tracker_name="SEEDPOOL")
@@ -215,8 +219,12 @@ class Seedpool(UNIT3D):
             return False
 
         resolution = meta.resolution
-        if meta.category in {"MOVIE", "TV"} and resolution not in ["8640p", "4320p", "2160p", "1440p", "1080p", "1080i"]:
-            logger.info(f"{self.tracker}: [bold red]Only 1080 or higher resolutions allowed at {self.tracker}.[/bold red]")
+        if meta.category in {"MOVIE", "TV"} and resolution not in SEEDPOOL_ALLOWED_RESOLUTIONS:
+            message = f"Only 1080 or higher resolutions allowed at {self.tracker}; this release is {resolution or 'unknown resolution'}."
+            logger.info(f"{self.tracker}: [bold red]{message}[/bold red]")
+            # Hard block: this rule cannot be overridden, even interactively.
+            meta.tracker_status.setdefault(self.tracker, {})["no_bypass"] = True
+            meta.tracker_status[self.tracker]["status_message"] = message
             passed = False
 
         disallowed_keywords = {"xxx", "erotic", "porn"}

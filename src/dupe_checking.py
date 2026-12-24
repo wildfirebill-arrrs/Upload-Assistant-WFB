@@ -1,11 +1,15 @@
 # Upload Assistant © 2025 Audionut & wastaken7 — Licensed under UAPL v1.0
+import cli_ui
+import os
 import re
+import sys
 from collections.abc import Callable, MutableMapping, Sequence
 from pathlib import Path
 from typing import Any, TypedDict, TypeIs, cast
 
+from src import webui_events
 from src.cogs.redaction import Redaction
-from src.console import logger
+from src.console import logger, prompt_in_thread
 from src.meta import Meta
 
 
@@ -864,7 +868,54 @@ class DupeChecker:
                 logger.debug(f"[cyan]Release PASSED all checks: {each}")
             return False
 
+        if tracker_name == "HDSPACE" and processed_dupes:
+            def _hd_tokens(name: object) -> set[str]:
+                return {token for token in re.split(r"[^A-Z0-9]+", str(name or "").upper()) if token}
+
+            def _hd_is_remux(tokens: set[str]) -> bool:
+                return "REMUX" in tokens
+
+            def _hd_is_bluray(tokens: set[str]) -> bool:
+                return ("BLURAY" in tokens or "BDMV" in tokens) and "REMUX" not in tokens
+
+            _hd_want: str | None = None
+            _hd_cap = 0
+            if str(getattr(meta, "type", "") or "") == "REMUX":
+                _hd_want, _hd_cap = "REMUX", 2
+            elif getattr(meta, "is_disc", "") == "BDMV" or str(getattr(meta, "type", "") or "") == "DISC":
+                _hd_want, _hd_cap = "BLURAY", 2
+            elif str(getattr(meta, "resolution", "") or "") == "720p":
+                _hd_want, _hd_cap = "720p", 3
+            elif str(getattr(meta, "resolution", "") or "") in ("1080p", "1080i"):
+                _hd_want, _hd_cap = "1080p", 3
+
+            if _hd_want:
+                _hd_matches: list[DupeEntry] = []
+                for _entry in processed_dupes:
+                    _tokens = _hd_tokens(_entry.get("name", ""))
+                    if _hd_want == "REMUX" and _hd_is_remux(_tokens):
+                        _hd_matches.append(_entry)
+                    elif _hd_want == "BLURAY" and _hd_is_bluray(_tokens):
+                        _hd_matches.append(_entry)
+                    elif _hd_want in ("720p", "1080p"):
+                        _res = "720P" if _hd_want == "720p" else "1080P"
+                        _res_i = "720I" if _hd_want == "720p" else "1080I"
+                        if (_res in _tokens or _res_i in _tokens) and not _hd_is_remux(_tokens) and not _hd_is_bluray(_tokens):
+                            _hd_matches.append(_entry)
+                if len(_hd_matches) >= _hd_cap:
+                    _hd_msg = f"HD-Space already has {len(_hd_matches)} {_hd_want} release(s); limit is {_hd_cap}."
+                    logger.info(f"[bold red]HDSPACE: {_hd_msg}[/bold red]")
+                    try:
+                        meta.tracker_status.setdefault("HDSPACE", {})["no_bypass"] = True
+                        meta.tracker_status["HDSPACE"]["status_message"] = _hd_msg
+                    except Exception:
+                        pass
+                    return _hd_matches
+
         new_dupes = [each for each in processed_dupes if not await process_exclusion(each)]
+
+        if tracker_name == "PEERGARDEN" and processed_dupes and (not meta.unattended or meta.unattended_confirm) and not meta.ask_dupe and (os.environ.get("UA_WEBUI_ACTIVE") or sys.stdin.isatty()):
+            return await self._review_peergarden_candidates(processed_dupes, meta)
 
         if is_exact_match_only:
             if processed_dupes and not new_dupes:
@@ -896,6 +947,44 @@ class DupeChecker:
                 logger.debug(filtered_dupes_to_print)
 
         return new_dupes
+
+    @staticmethod
+    async def _review_peergarden_candidates(candidates: list[Any], meta: Meta) -> list[Any]:
+        """Show every PeerGarden search result and let the user pick exact dupes."""
+        lines: list[str] = []
+        for index, candidate in enumerate(candidates, 1):
+            name = str(candidate.get("name") or "unknown")
+            size = candidate.get("size")
+            files = candidate.get("files")
+            if _is_obj_list(files):
+                file_names = [str(item) for item in files if item]
+                files_text = f"{len(file_names)} files: " + ", ".join(file_names[:3])
+            else:
+                files_text = str(files or "")
+            link = str(candidate.get("link") or "")
+            lines.append(f"{index}. {name} | size={size} | {files_text}" + (f" | {link}" if link else ""))
+        listing = "\n".join(lines)
+        logger.info(f"PEERGARDEN: {len(candidates)} related release(s) found on site:\n{listing}", extra={"markup": False})
+        with webui_events.field_prompt(
+            "PeerGarden duplicate review",
+            {"Candidates": listing},
+            hint="Enter comma-separated numbers of releases that are the EXACT same release renamed, or press Enter to allow all.",
+        ):
+            answer = await prompt_in_thread(cli_ui.ask_string, "\nExact duplicate numbers [none]: ")
+        answer = (answer or "").strip()
+        if not answer:
+            logger.info("PEERGARDEN: no exact renamed release selected; continuing upload.")
+            return []
+        selected: list[Any] = []
+        for part in answer.split(","):
+            part = part.strip()
+            if not part.isdigit():
+                continue
+            index = int(part) - 1
+            if 0 <= index < len(candidates):
+                selected.append(candidates[index])
+        logger.info(f"PEERGARDEN: {len(selected)} exact duplicate(s) selected; skipping those.")
+        return selected
 
     @staticmethod
     async def is_exact_match(candidate: dict[str, Any] | DupeEntry, meta: Meta, *, ignore_size: bool = False) -> bool:

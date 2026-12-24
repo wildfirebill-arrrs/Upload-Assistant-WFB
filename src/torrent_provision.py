@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, TypeIs, cast
 
 from src.console import logger
+from src.media_extensions import VIDEO_EXTENSIONS
 from src.meta import Meta
 from src.torrent_manifest import TorrentLayout, TorrentManifest
 from src.torrent_policy import GENERIC_POLICY, MIB, PIECE_SIZE_MAX, PIECE_SIZE_MIN, TorrentPolicy
@@ -39,6 +40,28 @@ def _content_size(path: str | os.PathLike[str]) -> int:
     return _scan_path_size(path)
 
 
+def _seedpool_largest_of_two_videos(meta: Meta) -> Path | None:
+    """SEEDPOOL exception: exactly two videos in one folder -> upload largest only."""
+    if not meta.isdir or meta.is_disc:
+        return None
+    try:
+        videos = [
+            Path(str(p))
+            for p in (meta.filelist or [])
+            if Path(str(p)).suffix.lower() in VIDEO_EXTENSIONS and Path(str(p)).is_file()
+        ]
+    except OSError:
+        return None
+    if len(videos) != 2:
+        return None
+    if videos[0].parent != videos[1].parent:
+        return None
+    try:
+        return max(videos, key=lambda p: p.stat().st_size)
+    except OSError:
+        return None
+
+
 async def provision_tracker_torrents(
     meta: Meta,
     config: Mapping[str, Any],
@@ -62,7 +85,21 @@ async def provision_tracker_torrents(
             allow_subs = _is_str_mapping(tracker_settings) and bool(tracker_settings.get("allow_ext_subtitles", False))
             layout: TorrentLayout = "base_subs" if allow_subs and manifest.default_path("base_subs") is not None else "base"
             policy = cast(TorrentPolicy | None, getattr(factory, "torrent_policy", None))
-            if manifest.select(tracker, layout, policy, preferred=_preferred_variants(meta, manifest, layout)) is not None:
+            # Per-tracker opt-in: a foldered single-file release should be
+            # re-hashed without the folder root for this tracker only.
+            unwrap_single_file = (
+                _is_str_mapping(tracker_settings)
+                and bool(tracker_settings.get("unwrap_single_file_folder", False))
+                and bool(meta.isdir)
+                and not meta.is_disc
+                and len(meta.filelist) == 1
+                and Path(str(meta.filelist[0])).is_file()
+            )
+            # SEEDPOOL exception: exactly two videos in one folder -> per-tracker
+            # torrent containing only the largest video file.
+            seedpool_largest_video = _seedpool_largest_of_two_videos(meta) if tracker == "SEEDPOOL" else None
+            per_tracker_torrent = bool(unwrap_single_file or seedpool_largest_video)
+            if not per_tracker_torrent and manifest.select(tracker, layout, policy, preferred=_preferred_variants(meta, manifest, layout)) is not None:
                 continue
             if meta.nohash:
                 blocked[tracker] = "Skipped: no policy-compliant torrent is available and hashing is disabled"
@@ -75,18 +112,27 @@ async def provision_tracker_torrents(
                 policy = GENERIC_POLICY
 
             async with _variant_lock(meta, layout, policy):
-                if manifest.select(tracker, layout, policy, preferred=_preferred_variants(meta, manifest, layout)) is not None:
+                if not per_tracker_torrent and manifest.select(tracker, layout, policy, preferred=_preferred_variants(meta, manifest, layout)) is not None:
                     continue
                 if meta.path is None:
                     blocked[tracker] = "Skipped: source path is unavailable for torrent creation"
                     continue
-                path_key = os.fspath(meta.path)
+                torrent_source = seedpool_largest_video or meta.path
+                path_key = os.fspath(torrent_source)
                 content_size = content_sizes.get(path_key)
                 if content_size is None:
-                    content_size = await asyncio.to_thread(_content_size, meta.path)
+                    content_size = await asyncio.to_thread(_content_size, torrent_source)
                     content_sizes[path_key] = content_size
                 hash_meta = meta.copy()
                 hash_meta.trackers = [tracker]
+                if per_tracker_torrent:
+                    hash_meta.keep_folder = False
+                if seedpool_largest_video is not None:
+                    # Only the largest video file, no folder, no NFO, no other videos.
+                    hash_meta.filelist = [str(seedpool_largest_video)]
+                    hash_meta.keep_nfo = False
+                    hash_meta.keep_folder = False
+                    hash_meta.subtitle_files = []
                 default_piece_size = TorrentCreator.calculate_piece_size(
                     content_size,
                     PIECE_SIZE_MIN,
@@ -103,8 +149,12 @@ async def provision_tracker_torrents(
                     cooldown = 0
                 if cooldown > 0:
                     await asyncio.sleep(cooldown)
-                await TorrentCreator.create_torrent(hash_meta, Path(meta.path), output, piece_size=max(1, chosen // MIB))
-                if manifest.select(tracker, layout, policy, preferred=_preferred_variants(meta, manifest, layout)) is None:
+                created = await TorrentCreator.create_torrent(hash_meta, Path(meta.path), output, piece_size=max(1, chosen // MIB))
+                if per_tracker_torrent:
+                    preferred = [created, *_preferred_variants(meta, manifest, layout)]
+                else:
+                    preferred = _preferred_variants(meta, manifest, layout)
+                if manifest.select(tracker, layout, policy, preferred=preferred) is None:
                     blocked[tracker] = "Skipped: generated torrent does not satisfy the tracker policy"
         except asyncio.CancelledError:
             raise

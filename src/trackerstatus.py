@@ -83,6 +83,12 @@ class TrackerStatusManager:
         if result:
             return True
 
+        # Some tracker rules are hard blocks with no interactive/unattended bypass.
+        if meta.tracker_status.get(tracker_name, {}).get("no_bypass"):
+            status = meta.tracker_status.setdefault(tracker_name, {})
+            status["status_message"] = "\n".join(messages) or status.get("status_message") or "Upload checks failed"
+            return False
+
         if is_interactive(meta) and not sys.stdin.closed:
             try:
                 with webui_events.prompt_context(

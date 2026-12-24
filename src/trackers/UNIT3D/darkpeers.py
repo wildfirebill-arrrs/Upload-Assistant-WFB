@@ -104,7 +104,14 @@ class DarkPeers(TmdbTvNaming, UNIT3D):
         "XDMovies",
         "X0r",
         "YIFY",
+        "BlackTV",
+        "RTBYTES",
+        "SHOWTiME",
+        "TWA",
+        "TWASERiES",
         "YTS",
+        "EVO",
+        "HDT",
     )
     banned_url = f"{base_url}/api/banned-groups"
     id_url = f"{base_url}/api/torrents/"
@@ -172,6 +179,24 @@ class DarkPeers(TmdbTvNaming, UNIT3D):
         if category in {"MOVIE", "TV"} and meta.hardcoded_subs:
             logger.info(f"{self.tracker}: [bold red]does not allow Movies or TV releases with hardcoded subtitles. Skipping upload.")
             return False
+
+        if category in {"MOVIE", "TV"}:
+            # Rule 4.19: prerelease content is strictly prohibited.
+            if meta.pre_release:
+                return self._reject_hard(meta, "does not allow prerelease content.")
+            # Rule 4.6: 3-6 screenshots (350 px width is a thumbnail setting, not checked here).
+            try:
+                screens = int(meta.screens or 0)
+            except (TypeError, ValueError):
+                screens = 0
+            if not 3 <= screens <= 6:
+                return self._reject_hard(meta, f"requires 3-6 screenshots (configured {screens}).")
+            # Rule 4.4: video files only; subtitles/NFO belong in the upload form.
+            sidecar_suffixes = {".srt", ".ass", ".ssa", ".vtt", ".sup", ".sub", ".idx", ".smi", ".nfo", ".sfv", ".md5"}
+            sidecars = [Path(str(item)).name for item in (meta.filelist or []) if Path(str(item)).suffix.lower() in sidecar_suffixes]
+            sidecars += [Path(str(item)).name for item in (getattr(meta, "subtitle_files", None) or []) if item]
+            if sidecars:
+                return self._reject_hard(meta, f"only video files may be in the torrent; remove {', '.join(dict.fromkeys(sidecars))[:200]}.")
 
         return True
 
@@ -393,6 +418,10 @@ class DarkPeers(TmdbTvNaming, UNIT3D):
     async def validate_game(self, meta: Meta) -> bool:
         files = [Path(str(item)) for item in meta.filelist or []]
         rar_files = [item for item in files if item.suffix.lower() == ".rar" or re.search(r"\.r\d{2}$", item.name, re.IGNORECASE)]
+        iso_files = [item for item in files if item.suffix.lower() == ".iso"]
+        if iso_files and str(meta.tag or "").lstrip("-").strip().casefold() == "voices38":
+            logger.info(f"{self.tracker}: [green]Voices38 raw ISO release allowed.[/green]")
+            return True
         prohibited = next((item.name for item in files if item.suffix.lower() in {".iso", ".zip", ".7z"}), "")
         if prohibited or not rar_files or not meta.scene or not str(meta.scene_nfo_file or "").strip() or str(meta.repack or "").strip():
             logger.info(f"{self.tracker}: [bold red]Games/Apps must be an original RAR'd scene release with its NFO, not a repack or ISO. Skipping upload.")
@@ -407,6 +436,17 @@ class DarkPeers(TmdbTvNaming, UNIT3D):
 
     def _reject(self, message: str) -> bool:
         logger.info(f"{self.tracker}: [bold red]{message}[/bold red]")
+        return False
+
+    def _reject_hard(self, meta: Meta, message: str) -> bool:
+        """Reject with no interactive override."""
+        logger.info(f"{self.tracker}: [bold red]{message}[/bold red]")
+        try:
+            status = meta.tracker_status.setdefault(self.tracker, {})
+            status["no_bypass"] = True
+            status["status_message"] = message
+        except Exception:
+            pass
         return False
 
     async def get_additional_data(self, meta: Meta) -> dict[str, Any]:

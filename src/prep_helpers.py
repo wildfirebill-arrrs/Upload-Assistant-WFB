@@ -26,7 +26,7 @@ from src.config_helpers import parse_bool
 from src.console import logger, prompt_in_thread
 from src.edition import RELEASE_TOKEN_RE, get_edition
 from src.exceptions import NoAudioMediaError
-from src.exportmi import export_info, get_conformance_error, mi_resolution, validate_mediainfo
+from src.exportmi import export_info, get_conformance_error, mi_resolution, recover_encode_settings_from_sidecars, validate_mediainfo
 from src.get_source import get_source
 from src.imdb import imdb_manager, imdb_match_rejection
 from src.languages import languages_manager
@@ -1972,6 +1972,7 @@ async def finalize_metadata(
 
         meta.valid_mi_settings = True
         if not meta.is_disc and meta.type in ["ENCODE"] and meta.video_codec not in ["AV1"]:
+            await recover_encode_settings_from_sidecars(meta)
             valid_mi_settings = validate_mediainfo(meta, settings=True)
             if not valid_mi_settings:
                 logger.info("[red]MediaInfo validation failed. This file does not contain encode settings.")

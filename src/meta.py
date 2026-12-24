@@ -517,6 +517,7 @@ class Meta:
     scene_name: str = ""
     scene_nfo_file: Path | None = None
     scene: bool = False
+    renamed_file: bool = False
     screens: int = 0
     screenshots_in_description: bool | None = None
     sd: int | bool = False

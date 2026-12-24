@@ -1,5 +1,8 @@
 # Upload Assistant © 2025 Audionut & wastaken7 — Licensed under UAPL v1.0
+import hashlib
+import re
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from src.console import logger
@@ -42,6 +45,26 @@ ANIME_NAME_RULES = replace(NAME_RULES, language_slot="")
 
 # Audio tracks that name no language.
 _NO_LANGUAGE = frozenset({"und", "undetermined", "zxx", "no linguistic content"})
+
+
+
+def _nightbloom_section_has_english(report: str) -> bool:
+    """Return True only if Audio or Text has a Language: English line."""
+    section = ""
+    for raw in report.splitlines():
+        line = raw.strip()
+        header = re.match(r"^(General|Video|Audio|Text)(?: #\d+)?$", line)
+        if header:
+            section = header.group(1)
+            continue
+        if section in {"Audio", "Text"} and re.match(r"^Language\s*:\s*English\b", line, re.IGNORECASE):
+            return True
+    return False
+
+
+def _nightbloom_english(meta: Meta) -> bool:
+    values = [*(getattr(meta, "audio_languages", None) or []), *(getattr(meta, "subtitle_languages", None) or [])]
+    return any(str(value).strip().lower() == "english" for value in values)
 
 
 class Nightbloom(TmdbTvNaming, UNIT3D):
@@ -338,6 +361,115 @@ class Nightbloom(TmdbTvNaming, UNIT3D):
 
         return True
 
+    async def get_mediainfo(self, meta: Meta) -> dict[str, str]:
+        # Nightbloom requires the full MediaInfo (with General/Unique ID) even
+        # for disc-based releases; UNIT3D's default sends an empty string there.
+        path = Path(meta.base_dir) / "tmp" / str(meta.uuid) / "MEDIAINFO_CLEANPATH.txt"
+        try:
+            report = path.read_text(encoding="utf-8")
+        except OSError:
+            return await super().get_mediainfo(meta)
+        if _nightbloom_english(meta) and not _nightbloom_section_has_english(report):
+            # Trust UA's inferred English and tag the Audio section of the
+            # report only; never modify the video/torrent.
+            report = re.sub(
+                r"(?mi)^(Audio(?: #\d+)?)\s*$",
+                r"\1\nLanguage                                 : English",
+                report,
+                count=1,
+            )
+            json_path = Path(meta.base_dir) / "tmp" / str(meta.uuid) / "MediaInfo.json"
+            try:
+                import json as _json
+                data = _json.loads(json_path.read_text(encoding="utf-8"))
+                for track in data.get("media", {}).get("track", []):
+                    if track.get("@type") == "Audio" and not track.get("Language"):
+                        track["Language"] = "English"
+                        break
+                json_path.write_text(_json.dumps(data, indent=4), encoding="utf-8")
+            except (OSError, ValueError, TypeError):
+                pass
+        if "Unique ID" not in report and "UniqueID" not in report:
+            # Some containers do not expose a General Unique ID, but Nightbloom
+            # requires one. Derive a stable identifier without touching the file.
+            seed = str(getattr(meta, "infohash", "") or "")
+            if not seed and meta.filelist:
+                source = Path(str(meta.filelist[0]))
+                try:
+                    stat = source.stat()
+                    seed = f"{source.name}|{stat.st_size}|{stat.st_mtime_ns}"
+                except OSError:
+                    seed = source.name
+            unique_id = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
+            report = re.sub(
+                r"(?i)(^General\s*\n)",
+                r"\1Unique ID                              : " + unique_id + "\n",
+                report,
+                count=1,
+            )
+        return {"mediainfo": report}
+
+    async def _detect_service_from_nfo(self, meta: Meta) -> None:
+        """Fill meta.service from a sidecar .nfo when the filename states none."""
+        texts: list[str] = []
+        for attr in ("description_nfo_content", "description_file_content"):
+            value = getattr(meta, attr, "")
+            if isinstance(value, str) and value.strip():
+                texts.append(value)
+        dirs: list[Path] = []
+        if meta.path:
+            root = Path(str(meta.path))
+            dirs.append(root if root.is_dir() else root.parent)
+        for item in meta.filelist or []:
+            parent = Path(str(item)).parent
+            if parent not in dirs:
+                dirs.append(parent)
+        candidates: list[Path] = []
+        for directory in dirs:
+            try:
+                entries = list(directory.iterdir())
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.is_file() and entry.suffix.casefold() == ".nfo" and entry.stat().st_size <= 2_000_000:
+                    candidates.append(entry)
+        scene_nfo = getattr(meta, "scene_nfo_file", None)
+        if scene_nfo:
+            candidates.insert(0, Path(str(scene_nfo)))
+        for candidate in candidates:
+            try:
+                texts.append(candidate.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                continue
+        if not texts:
+            return
+        from src.nfo import parse_nfo_streaming_service
+        from src.region import get_service
+
+        services = await get_service(get_services_only=True)
+        if not isinstance(services, dict):
+            return
+        for content in texts:
+            parsed = parse_nfo_streaming_service(content, services)
+            if parsed:
+                _source, code, name = parsed
+                meta.service = code
+                meta.service_longname = name
+                return
+
+    @staticmethod
+    def _with_service_note(meta: Meta, description: str) -> str:
+        if meta.type not in ("WEBDL", "WEBRIP") or (meta.service or "").strip():
+            return description
+        if "service not stated in source" in description.casefold():
+            return description
+        return description.rstrip() + "\n\nservice not stated in source"
+
     async def get_data(self, meta: Meta, preview: bool = False) -> dict[str, str]:
+        if meta.type in ("WEBDL", "WEBRIP") and not (meta.service or "").strip():
+            await self._detect_service_from_nfo(meta)
         data = await super().get_data(meta, preview=preview)
-        return {key: value for key, value in data.items() if key in _UPLOAD_FIELDS}
+        data = {key: value for key, value in data.items() if key in _UPLOAD_FIELDS}
+        if isinstance(data.get("description"), str) and data["description"]:
+            data["description"] = self._with_service_note(meta, data["description"])
+        return data

@@ -54,6 +54,50 @@ def _insert_after_last(name: str, token: str, suffix: str) -> str:
     return name[:end] + f" {suffix}" + name[end:]
 
 
+def _norm_title(text: str) -> str:
+    text = str(text).lower().strip()
+    text = re.sub(r"[\[\]()]", "", text)
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+# Horror not required if the site explicitly lists the title; still no override.
+DREADVAULT_ALLOWED_WITHOUT_HORROR_TAGS = {
+    _norm_title(t)
+    for t in [
+        "Asylum Days", "Battle Royale", "Beetlejuice", "Beetlejuice Beetlejuice", "Below",
+        "The Bloodstained Butterfly", "Bloodstained Butterfly, The", "Boorman and the Devil", "The Bunker", "Bunker, The",
+        "Butterfly Effect 3: Revelations, The", "The Butterfly Effect 3 Revelations", "Byzantium", "Cape Fear (series)",
+        "The Colony", "Colony, The", "Colossal", "The Devil's Honey", "Devil's Honey, The", "The Door with Seven Locks",
+        "Door with Seven Locks, The", "Frozen", "Ghostbusters (Full Franchise)", "Ghostwatch: Behind the Curtain",
+        "Halloweentown (and sequels)", "Hellboy", "Hobo with a Shotgun", "Hotel Transylvania", "Hotel Transylvania 2",
+        "Kinds of Kindness", "The Last Sacrifice", "Last Sacrifice, The", "The Little Vampire", "Little Vampire, The",
+        "The Mad Love Life of a Hot Vampire", "Mad Love Life of a Hot Vampire, The", "Man Bites Dog", "Meet the Feebles",
+        "The Men Behind the Sun", "Men Behind the Sun, The", "Misery", "Moebius", "Monsters", "Mutant Action",
+        "Odder Noggins", "The Omega Man", "Omega Man, The", "Predator (Full Franchise)", "Puella Magi Madoka Magica",
+        "PVC-1", "The R-Point", "R-Point, The", "Re: ZERO - Starting Life in Another World", "Red Planet", "Rose of Nevada",
+        "Scary Movie", "Sharp Objects", "The Sixth Sense", "Sixth Sense, The", "Sunshine", "Super 8", "Teen Wolf",
+        "Teen Wolf Too", "The Tenant", "Tenant, The", "Twilight (Full Franchise)", "Underworld (Full Franchise)",
+        "Upgrade", "The Vanishing", "Vanishing, The", "Where Is Amy Pressman?", "Wisconsin Death Trip",
+        "Wynonna Earp: Vengeance",
+    ]
+}
+
+# Explicitly rejected titles; horror tags don't rescue these on DreadVault.
+DREADVAULT_REJECTED_TITLES = {
+    _norm_title(t)
+    for t in [
+        "12 Monkeys", "1917", "The 4th Man", "4th Man, The", "All Quiet on the Western Front", "Almost Blue",
+        "Anna: The Pleasure, the Torment", "Apex", "Attack the Block", "Confessions", "The Dangerous Sex Date",
+        "Dangerous Sex Date, The", "The Day the Earth Stood Still", "Day the Earth Stood Still, The", "Doctor Strange in the Multiverse of Madness",
+        "Dollman", "Donnie Darko", "The Ear", "Ear, The", "Eating Raoul", "The Edge", "Edge, The", "End of Oak Street",
+        "Europa Report", "Fate/stay night", "Ghost Rider", "Gravity Falls", "Home Alone", "Jurassic Park", "Kill Bill",
+        "Monsters, Inc.", "Nocturnal Animals", "Open Your Eyes", "Pacific Rim", "Pan's Labyrinth", "Psychic Storm",
+        "The Shape of Water", "Shape of Water, The", "Shutter Island", "Thesis on a Homicide", "Whisper Man, The",
+    ]
+}
+
+
 class DreadVault(UNIT3D):
     """
     DreadVault (DV) is a Private Torrent Tracker for HORROR MOVIES / TV
@@ -212,8 +256,14 @@ class DreadVault(UNIT3D):
 
         # substring per term: the horror signal is often a compound keyword
         searchable = {term.lower() for term in [*combined_genres, *meta.keywords]}
-        if not any("horror" in term for term in searchable):
+        title_key = _norm_title(meta.title or meta.name or meta.manual_name or "")
+        rejected = title_key in DREADVAULT_REJECTED_TITLES
+        allowed_without_tag = title_key in DREADVAULT_ALLOWED_WITHOUT_HORROR_TAGS
+        if rejected or (not any("horror" in term for term in searchable) and not allowed_without_tag):
             logger.info(f"{self.tracker}: [bold red]Only horror content is allowed at {self.tracker}.[/bold red]")
+            # Hard block: cannot be overridden interactively or unattended.
+            meta.tracker_status.setdefault(self.tracker, {})["no_bypass"] = True
+            meta.tracker_status[self.tracker]["status_message"] = "Only horror content is allowed; title does not qualify."
             passed = False
 
         genres = ", ".join([*meta.keywords, *combined_genres])
@@ -221,6 +271,7 @@ class DreadVault(UNIT3D):
         adult_keywords = ["xxx", "porn", "adult", "hentai", "softcore"]
         if any(re.search(rf"(^|,\s*){re.escape(keyword)}(\s*,|$)", genres, re.IGNORECASE) for keyword in adult_keywords):
             logger.info(f"{self.tracker}: [bold red]Porn/xxx is not allowed at {self.tracker}.[/bold red]")
+            meta.tracker_status.setdefault(self.tracker, {})["no_bypass"] = True
             passed = False
 
         return await self.common.check_adult_media_allowed(meta, self.tracker) and passed

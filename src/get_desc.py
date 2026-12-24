@@ -1846,7 +1846,9 @@ class DescriptionBuilder:
             elif self.tracker in ("FUNFILE", "HDSPACE", "IPTORRENTS", "IMMORTALSEED"):
                 mediainfo_sec = await self.get_mediainfo_section(meta)
                 if mediainfo_sec:
-                    desc_parts.append(f"[pre]{mediainfo_sec}[/pre]")
+                    # HD-Space's [pre] font is oversized; it renders [code] fine.
+                    mi_wrapper = "code" if self.tracker == "HDSPACE" else "pre"
+                    desc_parts.append(f"[{mi_wrapper}]{mediainfo_sec}[/{mi_wrapper}]")
                 bd_info = await self.get_bdinfo_section(meta)
                 if bd_info:
                     desc_parts.append(f"[pre]{bd_info}[/pre]")
@@ -2964,8 +2966,17 @@ class DescriptionBuilder:
             # Supported tags were checked with docs/bbcode-benchmark.txt; [list], [center], [quote] and named colors render.
             description = bbcode.convert_comparison_to_centered(description, 1000)
             description = bbcode.remove_img_resize(description)
-            # [code] uses a proportional font, so MediaInfo-like columns need [pre].
-            description = bbcode.convert_code_to_pre(description)
+            # [code] uses a proportional font, so most blocks need [pre] - but the
+            # MediaInfo report itself is kept as [code] because [pre] is oversized here.
+            def _code_to_pre_except_mediainfo(text: str) -> str:
+                def _replace(match: "re.Match[str]") -> str:
+                    body = match.group(1)
+                    is_mediainfo = bool(re.search(r"(?m)^\s*(General|Video|Audio)\s*$", body)) and ("Complete name" in body or "Unique ID" in body)
+                    return f"[code]{body}[/code]" if is_mediainfo else f"[pre]{body}[/pre]"
+
+                return re.sub(r"\[code\](.*?)\[/code\]", _replace, text, flags=re.IGNORECASE | re.DOTALL)
+
+            description = _code_to_pre_except_mediainfo(description)
             description = re.sub(r"\[(/?)mediainfo\]", r"[\1pre]", description, flags=re.IGNORECASE)
             description = re.sub(r"\[h[1-6]\]", "[u][b]", description, flags=re.IGNORECASE)
             description = re.sub(r"\[/h[1-6]\]", "[/b][/u]", description, flags=re.IGNORECASE)

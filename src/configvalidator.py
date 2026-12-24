@@ -151,6 +151,7 @@ DEFAULT_KEY_TYPES: dict[str, tuple[type, ...]] = {
     "print_tracker_links": (bool,),
     "search_requests": (bool,),
     "check_predb": (bool,),
+    "predb_club_api_key": (str,),
     "prefer_max_16_torrent": (bool,),
     "cross_seeding": (bool,),
     "cross_seed_check_everything": (bool,),
@@ -803,6 +804,7 @@ def _validate_trackers_section(trackers: dict[str, Any], active_trackers: list[s
             "exclusive",
             "exact_match_only",
             "force_rehost_images",
+            "unwrap_single_file_folder",
         ]
         for field in bool_fields:
             if field in tracker_config_dict:

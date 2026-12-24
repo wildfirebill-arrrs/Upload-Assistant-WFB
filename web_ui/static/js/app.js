@@ -328,6 +328,9 @@ const isSafePreviewUrl = (value) => {
 
 const sanitizeBbcodePreview = (html) => {
   if (!window.DOMPurify) {
+    if (typeof window.sanitizeHtml === "function") {
+      return window.sanitizeHtml(html);
+    }
     return `<div>${escapePreviewHtml(html).replace(/\n/g, "<br>")}</div>`;
   }
 
@@ -413,12 +416,25 @@ const sanitizeBbcodePreview = (html) => {
   return preview.body.innerHTML;
 };
 
+const KNOWN_TRACKER_NAMES = new Set(
+  "1PTBA,AITHER,ALPHARATIO,AMIGOSSHARE,ANTHELION,ASIANCINEMA,AVISTAZ,BEYONDHD,BITHDTV,BITPORN,BJSHARE,BLUTOPIA,BRASILTRACKER,BROADCASTHENET,CAPYBARABR,CATHODERAYTUBE,CINEMATIK,CINEMAZ,CURUPIRA,CZTEAM,DARKPEERS,DESITORRENTS,DIGITALCORE,DIRTYBYTES,DREADVAULT,DRUNKENSLUG,EMUWAREZ,EXOTICAZ,FILEIPLAY,FILELIST,FLOOD,FUNFILE,GREATPOSTERWALL,HAPPYFAPPY,HAWKEUNO,HDBITS,HDSPACE,HDTORRENTS,HOMIEHELPDESK,IMMORTALSEED,INFINITYHD,IPTORRENTS,ITATORRENTS,KUFIRC,LAJIDUI,LASTDIGITALUNDERGROUND,LATTEAM,LEMONHD,LOCADORA,LONGPT,LST,LUMINARR,MAKINGOFF,MIDNIGHTSCENE,MTEAM,NEBULANCE,NIGHTBLOOM,NORDICQUALITY,NZBGEEK,NZBNEST,OLDTOONSWORLD,ONLYENCODES,ORPHEUS,PASSTHEPOPCORN,PEERGARDEN,POLISHTORRENT,PORTUGAS,PRIVATEHD,PTCAFE,PTERCLUB,PTFANS,PTGTK,PTSKIT,PTZONE,QINGWA,RACING4EVERYONE,RAILGUNPT,RASTASTUGAN,REELFLIX,RETROFLIX,RETROMOVIESCLUB,ROCKETHD,SAMARITANO,SEEDCORE,SEEDPOOL,SHADOW,SHAREISLAND,SIMURG,SKIPTHECOMMERCIALS,SPEEDAPP,SUIO,SWARMAZON,THELEACHZONE,THEOLDSCHOOL,TORRENTEROS,TORRENTHAVEN,TORRENTHR,TORRENTLEECH,TOTHEGLORY,TVCHAOSUK,ULCX,UTOPIA,VULTU,XINGYUNGEPT,YUSCENE,ZENITH,ZMPT".split(",")
+);
+
+function stripTrackerMentions(text) {
+  const names = [...KNOWN_TRACKER_NAMES];
+  for (const extra of (window.UA_TRACKER_NAMES || [])) names.push(String(extra).toUpperCase());
+  const escaped = names.sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const mention = new RegExp(`(^|[^A-Za-z0-9])(?:${escaped})(?![A-Za-z0-9])`, "i");
+  return String(text).split(/\r?\n/).filter((line) => !mention.test(line)).join("\n");
+}
+
 const renderBbcodePreview = (content) => {
-  const text = String(content || "");
-  if (!unit3dBbcode) {
+  const text = stripTrackerMentions(String(content || ""));
+  const bbcode = window.UAUnit3dBbcode || unit3dBbcode;
+  if (!bbcode || typeof bbcode.parseUnit3dBbcode !== "function") {
     return `<div>${escapePreviewHtml(text).replace(/\n/g, "<br>")}</div>`;
   }
-  return sanitizeBbcodePreview(unit3dBbcode.parseUnit3dBbcode(text));
+  return sanitizeBbcodePreview(bbcode.parseUnit3dBbcode(text));
 };
 
 // Copy buttons on rendered [code] blocks, as on UNIT3D sites.
@@ -9321,7 +9337,8 @@ function AudionutsUAGUI() {
     const panelPadding = compact ? "p-3" : "p-4";
     const titleSize = compact ? "text-[1.4rem]" : "text-[1.575rem]";
     const posterHeight = compact ? "h-64" : "h-80";
-    const backdropUrl = media?.backdrop_url || media?.poster_url;
+    const posterSrc = typeof media?.poster_url === "string" && media.poster_url.startsWith("/api/") ? `${APP_BASE}${media.poster_url}` : media?.poster_url;
+    const backdropUrl = media?.backdrop_url || posterSrc;
     const overviewText =
       category === "TV"
         ? media?.episode_overview || media?.overview
@@ -9486,11 +9503,10 @@ function AudionutsUAGUI() {
                   alt=""
                   onError={(event) => {
                     if (
-                      media?.poster_url &&
-                      event.currentTarget.getAttribute("src") !==
-                        media.poster_url
+                      posterSrc &&
+                      event.currentTarget.getAttribute("src") !== posterSrc
                     ) {
-                      event.currentTarget.src = media.poster_url;
+                      event.currentTarget.src = posterSrc;
                     }
                   }}
                 />
@@ -9502,7 +9518,7 @@ function AudionutsUAGUI() {
               >
                 <div className="flex h-full min-w-0 flex-1 items-center justify-center p-3">
                   <img
-                    src={media.poster_url}
+                    src={posterSrc}
                     alt={previewTitle}
                     className="ua-processing-poster max-h-full max-w-full object-contain"
                   />

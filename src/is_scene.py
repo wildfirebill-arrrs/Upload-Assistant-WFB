@@ -1,6 +1,7 @@
 # Upload Assistant © 2025 Audionut & wastaken7 — Licensed under UAPL v1.0
 import asyncio
 import json
+import os
 import re
 import stat
 import time
@@ -202,7 +203,7 @@ class SceneManager:
             raise
         return None
 
-    async def _warn_file_differences(self, video: str, release: str, details: dict[str, Any] | None) -> bool:
+    async def _warn_file_differences(self, video: str, release: str, details: dict[str, Any] | None, meta: Meta | None = None) -> bool:
         if not details:
             return False
         path = Path(video)
@@ -231,11 +232,15 @@ class SceneManager:
                     f"[yellow]SRRDB: Filename '{escape(path.name)}' is not listed in '{escape(release)}'. "
                     "Please confirm whether the file was renamed. File size could not be verified.[/yellow]"
                 )
+                if meta is not None:
+                    meta.renamed_file = True
                 return True
             return False
 
         original_name = self._archived_basename(matches[0])
         filename_differs = path.name != original_name
+        if filename_differs and meta is not None:
+            meta.renamed_file = True
         if filename_differs:
             logger.warning(
                 f"[yellow]SRRDB: Filename differs from the archive: local '{escape(path.name)}', "
@@ -252,9 +257,19 @@ class SceneManager:
             )
         return filename_differs or size_differs
 
+    @staticmethod
+    def _tracker_selected(meta: Meta, tracker: str) -> bool:
+        raw = meta.trackers
+        names = [raw] if isinstance(raw, str) else list(raw or [])
+        return tracker.upper() in {str(t).strip().upper() for t in names}
+
     async def _confirm_file_differences(self, video: str, release: str, details: dict[str, Any] | None, meta: Meta) -> None:
-        if not await self._warn_file_differences(video, release, details):
+        if not await self._warn_file_differences(video, release, details, meta):
             return
+        if meta.renamed_file and self._tracker_selected(meta, "YUSCENE"):
+            # YUSCENE hard block: renamed files/folders are rejected; no override.
+            meta.tracker_status.setdefault("YUSCENE", {})["no_bypass"] = True
+            raise SceneFileMismatchError("YUSCENE: renamed files/folders are not allowed.")
         message = "Upload cancelled: srrDB filename or file size differences were not approved."
         if meta.unattended and not meta.unattended_confirm:
             raise SceneFileMismatchError(f"{message} Run with interactive confirmation to review them.")
@@ -469,47 +484,129 @@ class SceneManager:
         return video, scene, imdb
 
     async def predb_check(self, meta: Meta, video: str) -> bool:
-        url = f"https://predb.pw/search.php?search={urllib.parse.quote(Path(video).name)}"
-        logger.debug(f"Using predb url: {url}")
-        try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(url, timeout=10.0)
-            if response.status_code == 200:
-                soup = BeautifulSoup(response.text, "lxml")
-                found = False
-                video_base = Path(video).name.lower()
-                for row in soup.select("table.zebra-striped tbody tr"):
-                    tds = row.find_all("td")
-                    if len(tds) >= 3:
-                        # The 3rd <td> contains the release name link
-                        release_a = tds[2].find("a", title=True)
-                        if release_a:
-                            release_attr = self._attr_to_string(release_a.get("title")).strip()
-                            if not release_attr:
-                                continue
-                            release_name = release_attr.lower()
-                            logger.debug(f"[yellow]Predb: Checking {release_name} against {video_base}")
-                            if release_name == video_base:
-                                found = True
-                                meta.scene_name = release_attr
-                                logger.info("[green]Predb: Match found")
-                                # The 4th <td> contains the group
-                                if len(tds) >= 4:
-                                    group_a = tds[3].find("a")
-                                    if group_a:
-                                        group = self._attr_to_string(group_a.get_text()).strip()
-                                        meta.tag = f"-{group}" if group and not group.startswith("-") else group
-                                return True
-                if not found:
-                    logger.info("[yellow]Predb: No match found")
-                    return False
-            else:
-                logger.info(f"[red]Predb: Error {response.status_code} while checking")
-                return False
-        except httpx.RequestError as e:
-            logger.info(f"[red]Predb: Request failed: {e}")
-            return False
-        except Exception as e:
-            logger.info(f"[yellow]Predb error: {e}")
-            return False
+        """Try multiple PreDB indexes; a 403/failure on one does not stop the rest."""
+        video_name = Path(video).name
+        quote = urllib.parse.quote(video_name)
+        video_base = video_name.lower()
+        stem = Path(video_base).stem
+        logger.debug(f"Checking PreDB indexes for: {video_name}")
+
+        sources = [
+            # Public JSON API, no key required.
+            {
+                "name": "api.predb.net",
+                "url": f"https://api.predb.net/?q={quote}&limit=100&page=1",
+                "kind": "predbnet",
+                "headers": {},
+            },
+            # Existing HTML scraper source; still tried if available.
+            {
+                "name": "predb.pw",
+                "url": f"https://predb.pw/search.php?search={quote}",
+                "kind": "predbpw",
+                "headers": {},
+            },
+            # PREDB.club API; anonymous access is disabled, so use a key if provided.
+            {
+                "name": "predb.club",
+                "url": f"https://predb.club/api/v1/?q={quote}&count=100",
+                "kind": "predbclub",
+                "headers": self._predb_club_headers(),
+            },
+        ]
+
+        async with httpx.AsyncClient() as client:
+            for source in sources:
+                name = str(source["name"])
+                url = str(source["url"])
+                headers = source.get("headers", {})
+                logger.debug(f"Using predb url ({name}): {url}")
+                try:
+                    response = await client.get(url, timeout=10.0, headers=headers)
+                except httpx.RequestError as e:
+                    logger.info(f"[red]Predb ({name}): Request failed: {e}")
+                    continue
+                except Exception as e:
+                    logger.info(f"[yellow]Predb ({name}) error: {e}")
+                    continue
+
+                if response.status_code != 200:
+                    # 403/401/429/etc on one index must not block the others.
+                    logger.info(f"[yellow]Predb ({name}): Error {response.status_code} while checking; trying next index")
+                    continue
+
+                if source["kind"] == "predbpw":
+                    if self._predb_pw_match(response.text, meta, video_base, stem, name):
+                        return True
+                    logger.debug(f"Predb ({name}): No match found")
+                    continue
+
+                try:
+                    payload = response.json()
+                except ValueError:
+                    logger.info(f"[yellow]Predb ({name}): invalid JSON; trying next index")
+                    continue
+
+                if source["kind"] == "predbnet":
+                    rows = payload.get("data", []) if isinstance(payload, dict) else []
+                    release_key, group_key = "release", "group"
+                else:
+                    data = payload.get("data", {}) if isinstance(payload, dict) else {}
+                    rows = data.get("rows", []) if isinstance(data, dict) else []
+                    if not rows and isinstance(payload, dict):
+                        rows = payload.get("rows", [])
+                    release_key, group_key = "name", "team"
+
+                if not isinstance(rows, list):
+                    rows = []
+
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    release_attr = str(row.get(release_key, "") or "").strip()
+                    if not release_attr:
+                        continue
+                    release_name = release_attr.lower()
+                    logger.debug(f"[yellow]Predb ({name}): Checking {release_name} against {video_base}")
+                    if release_name == video_base or release_name == stem or Path(release_name).stem == stem:
+                        meta.scene_name = release_attr
+                        logger.info(f"[green]Predb: Match found ({name})")
+                        group = str(row.get(group_key, "") or "").strip()
+                        if group:
+                            meta.tag = f"-{group}" if not group.startswith("-") else group
+                        return True
+
+                logger.debug(f"Predb ({name}): No match found")
+
+        logger.info("[yellow]Predb: No match found on any index")
+        return False
+
+    def _predb_club_headers(self) -> dict[str, str]:
+        key = os.environ.get("PREDB_CLUB_API_KEY") or os.environ.get("PREDB_API_KEY") or self.default_config.get("predb_club_api_key") or ""
+        key = str(key).strip()
+        return {"X-API-Key": key} if key else {}
+
+    def _predb_pw_match(self, html: str, meta: Meta, video_base: str, stem: str, source_name: str) -> bool:
+        soup = BeautifulSoup(html, "lxml")
+        for row in soup.select("table.zebra-striped tbody tr"):
+            tds = row.find_all("td")
+            if len(tds) >= 3:
+                # The 3rd <td> contains the release name link
+                release_a = tds[2].find("a", title=True)
+                if release_a:
+                    release_attr = self._attr_to_string(release_a.get("title")).strip()
+                    if not release_attr:
+                        continue
+                    release_name = release_attr.lower()
+                    logger.debug(f"[yellow]Predb ({source_name}): Checking {release_name} against {video_base}")
+                    if release_name == video_base or release_name == stem or Path(release_name).stem == stem:
+                        meta.scene_name = release_attr
+                        logger.info(f"[green]Predb: Match found ({source_name})")
+                        # The 4th <td> contains the group
+                        if len(tds) >= 4:
+                            group_a = tds[3].find("a")
+                            if group_a:
+                                group = self._attr_to_string(group_a.get_text()).strip()
+                                meta.tag = f"-{group}" if group and not group.startswith("-") else group
+                        return True
         return False

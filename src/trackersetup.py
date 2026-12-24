@@ -492,6 +492,17 @@ class TrackerSetup:
         with Path(file_path).open(encoding="utf-8") as file:
             return file.read()
 
+    def _yuscene_radarr_allowed(self, meta: Meta) -> bool:
+        """YUSCENE allows Radarr groups only above 4 GB and >=4000 kb/s bitrate."""
+        size = getattr(meta, "source_size", 0) or 0
+        bitrate = getattr(meta, "video_bitrate", None) or 0
+        try:
+            size_ok = int(size) > 4 * 1024**3
+            bitrate_ok = int(bitrate) >= 4000
+        except (TypeError, ValueError):
+            return False
+        return size_ok and bitrate_ok
+
     async def check_banned_group(self, tracker: str, banned_group_list: list[Any], meta: Meta) -> bool:
         result = False
         if not meta.tag:
@@ -551,6 +562,8 @@ class TrackerSetup:
                     continue
                 tag_name = tag_list[0]
                 if group_tags == tag_name.lower():
+                    if tracker.upper() == "YUSCENE" and tag_name.lower() == "radarr" and self._yuscene_radarr_allowed(meta):
+                        continue
                     logger.info(f"[bold yellow]{meta.tag[1:]}[/bold yellow][bold red] was found on [bold yellow]{tracker}'s[/bold yellow] list of banned groups.")
                     if len(tag_list) > 1 and tag_list[1]:
                         banned_note = tag_list[1]
@@ -559,10 +572,15 @@ class TrackerSetup:
             else:
                 tag_name = str(tag)
                 if group_tags == tag_name.lower():
+                    if tracker.upper() == "YUSCENE" and tag_name.lower() == "radarr" and self._yuscene_radarr_allowed(meta):
+                        continue
                     logger.info(f"[bold yellow]{meta.tag[1:]}[/bold yellow][bold red] was found on [bold yellow]{tracker}'s[/bold yellow] list of banned groups.")
                     result = True
 
         if result:
+            if tracker.upper() in ("YUSCENE", "DREADVAULT"):
+                # Hard block for banned release groups; no bypass.
+                return True
             if not meta.unattended or meta.unattended_confirm:
                 try:
                     with webui_events.field_prompt(

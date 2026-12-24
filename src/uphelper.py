@@ -523,6 +523,10 @@ class UploadHelper:
 
         dupes_list: list[DupeEntry | str] = dupes
         upload: bool = False
+        _no_bypass = meta.tracker_status.get(tracker_name, {}) if isinstance(getattr(meta, "tracker_status", None), dict) else {}
+        if dupes_list and _no_bypass.get("no_bypass"):
+            logger.info(f"{tracker_name}: hard block - {_no_bypass.get('status_message', 'upload blocked')}", extra={"markup": False})
+            return True, meta
         # A trump plan only comes from this review.
         meta.trump_plans.pop(tracker_name, None)
         slot_verdict = slot_decision.verdict if slot_decision is not None else None

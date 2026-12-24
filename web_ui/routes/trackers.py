@@ -201,7 +201,7 @@ def get_trackers():
         for ext in ["png", "svg", "ico"]:
             local_path = static_dir / "img" / "trackers" / f"{tracker_name.lower()}.{ext}"
             if local_path.is_file():
-                favicon_url = f"/static/img/trackers/{tracker_name.lower()}.{ext}"
+                favicon_url = f"static/img/trackers/{tracker_name.lower()}.{ext}"
                 break
 
         trackers_data.append(

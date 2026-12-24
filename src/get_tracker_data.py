@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import shutil
 import time
 import uuid
@@ -25,6 +26,32 @@ from src.metadata_cache import is_cache_miss, tracker_metadata_cache_for
 from src.tracker_descriptions import description_fingerprint
 from src.trackermeta import TrackerMetaManager
 from src.trackersetup import tracker_class_map
+
+
+
+def _strip_cross_tracker_mentions(text: str) -> str:
+    """Remove lines that name any known tracker from shared descriptions.
+
+    Tracker-sourced descriptions often include hosted image links and post
+    signatures naming the source site. Those must not leak into descriptions
+    used for other trackers.
+    """
+    names = {str(k).upper() for k in tracker_class_map}
+    for tracker_class in tracker_class_map.values():
+        display = getattr(tracker_class, "display_name", "")
+        if display:
+            names.add(str(display).upper())
+    for tracker_class in tracker_class_map.values():
+        for url in getattr(tracker_class, "tracker_urls", ()) or ():
+            host = urlparse(str(url)).hostname or ""
+            if host:
+                names.add(host.split(".", 1)[0].upper())
+    if not names:
+        return text
+    pattern = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    mention = re.compile(r"(?<![A-Za-z0-9])(?:" + pattern + r")(?![A-Za-z0-9])", re.IGNORECASE)
+    kept = [line for line in str(text).splitlines() if not mention.search(line)]
+    return "\n".join(kept).strip()
 
 
 def _is_str_dict(val: object) -> TypeIs[dict[str, Any]]:
@@ -230,6 +257,8 @@ class TrackerDataManager:
 
         webui = bool(os.environ.get("UA_WEBUI_ACTIVE"))
         temp_dir = Path(meta.base_dir) / "tmp" / meta.uuid
+        # Never carry another tracker's name/links into the shared description.
+        candidate.description = _strip_cross_tracker_mentions(candidate.description)
         shown = candidate.description
         if webui:
             review = load_review(temp_dir)

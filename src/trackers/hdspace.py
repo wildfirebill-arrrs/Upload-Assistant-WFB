@@ -69,10 +69,42 @@ class HDSpace:
         return description
 
     async def get_additional_checks(self, meta: Meta) -> bool:
+        passed = True
+
+        def _block(message: str) -> None:
+            nonlocal passed
+            logger.info(f"{self.tracker}: [bold red]{message}[/bold red]")
+            try:
+                meta.tracker_status.setdefault(self.tracker, {})["no_bypass"] = True
+                meta.tracker_status[self.tracker]["status_message"] = message
+            except Exception:
+                pass
+            passed = False
+
         if meta.resolution not in ["2160p", "1080p", "1080i", "720p"]:
-            logger.info(f"{self.tracker}: The resolution must be at least 720p, skipping the upload...")
-            return False
-        return True
+            _block("The resolution must be at least 720p, skipping the upload.")
+
+        try:
+            screens = int(meta.screens or 0)
+        except (TypeError, ValueError):
+            screens = 0
+        if screens < 3:
+            _block(f"At least 3 screenshots are required for video uploads (configured {screens}).")
+
+        # Rule 24: MPEG-2, VC-1, AVC/H.264/x264, HEVC/H.265/x265 only.
+        codec = re.sub(r"[^A-Z0-9]", "", str(meta.video_codec or "").upper())
+        encode = re.sub(r"[^A-Z0-9]", "", str(meta.video_encode or "").upper())
+        if codec in {"AV1", "VP9", "XVID", "DIVX", "MPEG4VISUAL"} or "XVID" in encode or "DIVX" in encode:
+            _block(f"Codec not allowed on {self.tracker} (allowed: MPEG-2, VC-1, AVC/H.264/x264, HEVC/H.265/x265).")
+
+        # Rule 25: no BRRips, XviD, R5/RC.
+        names = " ".join([str(meta.name or ""), str(getattr(meta, "basename_no_ext", "") or ""), str(getattr(meta, "source", "") or ""), *[str(item) for item in (meta.filelist or [])]])
+        tokens = {token for token in re.split(r"[^A-Z0-9]+", names.upper()) if token}
+        low_quality = sorted(tokens & {"BRRIP", "R5", "RC", "XVID", "DIVX"})
+        if low_quality:
+            _block(f"Low-quality release not allowed on {self.tracker} ({', '.join(low_quality)}).")
+
+        return passed
 
     async def search_existing(self, meta: Meta) -> list[dict[str, str | None]]:
         dupes: list[dict[str, str | None]] = []
@@ -329,6 +361,7 @@ class HDSpace:
             source_flag=self.source_flag,
             torrent_url=self.torrent_url,
             data=data,
+            torrent_name=await self.get_name(meta),
             torrent_field_name="torrent",
             upload_cookies=self.session.cookies,
             upload_url="https://hd-space.org/index.php?page=upload",
@@ -339,6 +372,9 @@ class HDSpace:
 
     async def get_name(self, meta: Meta) -> str:
         if meta.manual_name is not None:
-            return meta.manual_name.strip()
-
-        return add_incomplete_pack_marker(meta.name, meta, self.tracker)
+            name = meta.manual_name.strip()
+        else:
+            name = add_incomplete_pack_marker(meta.name, meta, self.tracker)
+        # HD-Space: remove all dots from the torrent name (e.g. "5.1" -> "5 1").
+        spaced = " ".join(str(name).replace(".", " ").split())
+        return spaced or str(name).strip()

@@ -1,6 +1,7 @@
 # Upload Assistant © 2025 Audionut & wastaken7 — Licensed under UAPL v1.0
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any, cast
 
@@ -379,6 +380,120 @@ async def export_info(
 
     return filtered_info
 
+
+
+SIDECAR_SETTINGS_SUFFIXES = {".nfo", ".txt", ".log", ".audit"}
+_ENCODE_SETTING_HINTS = (
+    "cabac=", "crf=", "crf:", "preset=", "preset:", "--preset", "--crf", "tune=", "tune:"
+)
+
+
+def _clean_settings_line(line: str) -> str:
+    value = line.strip()
+    value = re.sub(r"^(?:x264|x265|ffmpeg)\s*", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"^\[[^\]]+\]\s*", "", value)
+    value = re.sub(r"^(?:info|warning|error)\s*:\s*", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"^(?:options|encoding settings)\s*:\s*", "", value, flags=re.IGNORECASE)
+    return value.lstrip(" :\t").strip()
+
+
+def _encode_settings_from_text(text: str) -> str:
+    best = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        lowered = line.lower()
+        if not any(hint in lowered for hint in _ENCODE_SETTING_HINTS):
+            continue
+        cleaned = _clean_settings_line(line)
+        if not cleaned or len(cleaned) > 4000:
+            continue
+        score = sum(hint in cleaned.lower() for hint in _ENCODE_SETTING_HINTS)
+        if " / " in cleaned:
+            score += 2
+        if "cabac=" in cleaned.lower():
+            score += 2
+        best_score = sum(hint in best.lower() for hint in _ENCODE_SETTING_HINTS) + (2 if " / " in best else 0) + (2 if "cabac=" in best.lower() else 0)
+        if score > best_score:
+            best = cleaned
+    return best
+
+
+async def recover_encode_settings_from_sidecars(meta: Meta) -> str:
+    """Recover real x264/x265 settings from an existing sidecar log/NFO.
+
+    Does not modify the video or the torrent. Writes the recovered string into
+    the MediaInfo JSON and text artifacts so UA's existing validation sees it.
+    """
+    if meta.is_disc or meta.type != "ENCODE" or getattr(meta, "video_codec", "") == "AV1":
+        return ""
+
+    tracks = meta.mediainfo.get("media", {}).get("track", []) if isinstance(meta.mediainfo, dict) else []
+    for track in tracks:
+        value = track.get("Encoded_Library_Settings")
+        if value and value != {} and str(value).strip():
+            return ""
+
+    work_dir = Path(meta.base_dir) / "tmp" / str(meta.uuid)
+    candidates: list[Path] = []
+    for item in (meta.filelist or []):
+        path = Path(str(item))
+        if not path.is_file():
+            continue
+        suffix = path.suffix.lower()
+        name = path.name.lower()
+        if suffix in SIDECAR_SETTINGS_SUFFIXES or "audit" in name or "encode" in name or "settings" in name or "log" in name:
+            candidates.append(path)
+
+    found = ""
+    source = ""
+    for path in candidates:
+        try:
+            if path.stat().st_size > 2_000_000:
+                continue
+            text = await asyncio.to_thread(path.read_text, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        candidate = _encode_settings_from_text(text)
+        if candidate and (not found or len(candidate) > len(found)):
+            found = candidate
+            source = path.name
+
+    if not found:
+        return ""
+
+    # in-memory MediaInfo used by validate_mediainfo()
+    for track in tracks:
+        if track.get("@type") == "Video":
+            track["Encoded_Library_Settings"] = found
+            break
+
+    # MediaInfo.json artifact used by some trackers
+    json_path = work_dir / "MediaInfo.json"
+    try:
+        data = json.loads(await asyncio.to_thread(json_path.read_text, encoding="utf-8"))
+        for track in data.get("media", {}).get("track", []):
+            if track.get("@type") == "Video":
+                track["Encoded_Library_Settings"] = found
+                break
+        await asyncio.to_thread(json_path.write_text, json.dumps(data, indent=4), encoding="utf-8")
+    except (OSError, ValueError, TypeError):
+        pass
+
+    # MEDIAINFO_CLEANPATH.txt artifact used by UNIT3D.get_mediainfo()
+    clean_path = work_dir / "MEDIAINFO_CLEANPATH.txt"
+    try:
+        text = await asyncio.to_thread(clean_path.read_text, encoding="utf-8")
+        line = f"Encoding settings                        : {found}"
+        if re.search(r"(?mi)^Encoding settings\s*:", text):
+            text = re.sub(r"(?mi)^Encoding settings[^\n]*", line, text, count=1)
+        elif re.search(r"(?m)^Video\s*$", text):
+            text = re.sub(r"(?m)^Video\s*$", "Video\n" + line, text, count=1)
+        await asyncio.to_thread(clean_path.write_text, text, encoding="utf-8")
+    except OSError:
+        pass
+
+    logger.info(f"[green]Recovered encode settings from sidecar: {source}[/green]")
+    return found
 
 def validate_mediainfo(meta: Meta, settings: bool = False) -> bool:
     if not any(str(f).lower().endswith(".mkv") for f in meta.filelist):

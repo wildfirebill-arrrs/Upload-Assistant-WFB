@@ -246,6 +246,8 @@ config: dict[str, Any] = {
         # Set to True to also search PreDB for a matching scene release.
         # PreDB can be inconsistent or time out, but it may find releases absent from SRRDB.
         "check_predb": False,
+        # Optional PREDB.club API key (X-API-Key). Env PREDB_CLUB_API_KEY also works.
+        "predb_club_api_key": "",
         # --- PROWLARR CREDENTIAL FALLBACK ---
         # Optional Prowlarr base URL and API key. When both are set, Upload
         # Assistant fills missing supported tracker API keys and cookies in
@@ -3680,6 +3682,8 @@ config: dict[str, Any] = {
         },
         "ULCX": {
             "cli_alias": "ULCX",
+            # ULCX rejects foldered single files; upload just the file inside a one-file folder. Toggle off to keep folder.
+            "unwrap_single_file_folder": True,
             # Instead of using the tracker acronym for folder name when sym/hard linking, you can use a custom name
             "link_dir_name": "",
             # "use_for_search": False, set to True if using this tracker for automatic ID searching or description parsing
