@@ -130,6 +130,14 @@ def test_resolution_ids(resolution, expected):
             {"basename_no_ext": "some folder", "name": "Mission Impossible - Dead Reckoning 2023 1080p BluRay DTS-HD MA 5.1 AVC REMUX-FraMeSToR", "tag": "-FraMeSToR"},
             "Mission.Impossible.Dead.Reckoning.2023.1080p.BluRay.DTS-HD.MA.5.1.AVC.REMUX-FraMeSToR",
         ),
+        (
+            {
+                "basename_no_ext": "You.Me.and.the.Christmas.Trees.2021.720p.WEB.H264-AFO",
+                "name": "You Me and the Christmas Trees 2021 720p WEB DDP5.1 H264-AFO",
+                "tag": "-AFO",
+            },
+            "You.Me.and.the.Christmas.Trees.2021.720p.WEB.DDP5.1.H264-AFO",
+        ),
     ],
 )
 def test_name_keeps_the_release_name_with_dots(fields, expected):

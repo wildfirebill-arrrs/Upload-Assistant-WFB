@@ -79,6 +79,7 @@ _ARCHIVE = re.compile(r"\.(?:rar|r\d{2}|zip|7z|tar|gz|bz2|xz)$", re.IGNORECASE)
 _DOCUMENTARY = re.compile(r"\bdocu(?:mentary)?\b", re.IGNORECASE)
 _YOUTUBE_ID = re.compile(r"(?:v=|youtu\.be/|embed/|shorts/)([A-Za-z0-9_-]{11})")
 _JOINED_CHANNELS = re.compile(r"\b(DDP|DD|AAC|FLAC|OPUS|AC3|EAC3) (\d\.\d)\b", re.IGNORECASE)
+_AUDIO_CODEC = re.compile(r"\b(?:DDP|DD\+?|AAC|AC3|EAC3|DTS(?:-HD)?|TrueHD|FLAC|OPUS|MP3|Atmos)(?=\d|\b)", re.IGNORECASE)
 
 
 def _dotted(name: str) -> str:
@@ -205,7 +206,9 @@ class SeedCore(UNIT3D):
             original = Path(meta.filelist[0]).stem.strip()
         tag = (meta.tag or "").strip()
         if original and tag and original.casefold().endswith(tag.casefold()):
-            return _dotted(original)
+            # SeedCore requires the audio codec in the name. Use Upload Assistant's name when the file name lacks it.
+            if _AUDIO_CODEC.search(original) or not _AUDIO_CODEC.search(meta.name or ""):
+                return _dotted(original)
         return _scene_style(meta.name or original)
 
     async def get_name(self, meta: Meta) -> dict[str, str]:
