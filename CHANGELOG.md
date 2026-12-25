@@ -2,6 +2,14 @@
 
 This changelog lists the local changes in this repository. They apply on top of upstream Upload Assistant `73a59d0e`. They do not include upstream changes made before or after that base.
 
+## DarkPeers video naming (v5.4.2-wfb)
+
+- Added DarkPeers naming guide documentation (`docs/darkpeers-naming-guide.md`) with Full Disc/REMUX and Encode/WEB-DL/WEBRip/HDTV templates.
+- Linked the guide from `README.md` and `docs/home.md`.
+- Implemented DarkPeers video naming rules for MOVIE/TV using `build_video_name` with `DARKPEERS_NAME_RULES`.
+- Verified the rejected upload example produces the correct name: `The Groomsmen: First Look 2024 1080p BluRay AAC 2.0 x264`.
+- Version label set to `v5.4.2-wfb` for the local release.
+
 ## Configuration and WebUI
 
 - WebUI config editor: fixed a bug where UTF-8 symbols shifted the saved value and corrupted `custom_signature`.
