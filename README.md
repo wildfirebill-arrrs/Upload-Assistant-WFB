@@ -300,6 +300,7 @@ uv tool install --force git+https://github.com/wildfirebill-arrrs/Upload-Assista
 | Upload to Usenet and indexers                  | [Usenet guide](docs/usenet.md)                                           |
 | Control upload order and qBittorrent bandwidth | [Upload order and bandwidth](docs/upload-order-and-bandwidth-control.md) |
 | Get upload alerts on your phone or Discord     | [Notifications](docs/notifications.md)                                   |
+| Follow the DarkPeers naming guide          | [DarkPeers naming guide](docs/darkpeers-naming-guide.md)              |
 | Browse the rest of the documentation           | [Documentation home](docs/home.md)                                       |
 
 ## Supported Sites

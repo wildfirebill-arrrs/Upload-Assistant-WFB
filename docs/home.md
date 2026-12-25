@@ -6,6 +6,7 @@
 [Upload Order and qBittorrent Bandwidth Control](upload-order-and-bandwidth-control.md)
 [Seeding From a Second Client (Seedbox)](seeding-from-a-second-client.md)
 [XXX Category Upload Guide](xxx-upload.md)
+[DarkPeers Naming Guide](darkpeers-naming-guide.md)
 
 [WebUI](web-ui.md)
 [WebUI Quick Start](web-ui-basic.md)

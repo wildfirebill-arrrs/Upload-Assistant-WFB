@@ -16,7 +16,7 @@ from src.meta import Meta
 from src.music.models import MusicRelease
 from src.music.validation import MusicValidator, ValidationLevel
 from src.tmdb import TmdbManager
-from src.trackers.naming import TmdbTvNaming, add_incomplete_pack_marker
+from src.trackers.naming import TmdbTvNaming, VideoNameRules, add_incomplete_pack_marker, build_video_name
 from src.trackers.UNIT3D import UNIT3D
 
 
@@ -26,6 +26,23 @@ def _is_str_dict(val: object) -> TypeIs[dict[str, Any]]:
 
 def _is_obj_list(val: object) -> TypeIs[list[object]]:
     return isinstance(val, list)
+
+
+DARKPEERS_NAME_RULES = VideoNameRules(
+    language_slot="",
+    english_dub_only=False,
+    keep_multi=True,
+    dual_audio_label="Dual-Audio",
+    edition_terms=None,
+    dvd_resolution=True,
+    dvd_video_codec=True,
+    disc_distributor=True,
+    three_d_slot="source",
+    aka=True,
+    hybrid_on_webdl=True,
+    honor_manual_year_on_tv=True,
+    tv_year_from_tvdb=True,
+)
 
 
 class DarkPeers(TmdbTvNaming, UNIT3D):
@@ -500,9 +517,16 @@ class DarkPeers(TmdbTvNaming, UNIT3D):
         if meta.category == "BOOK":
             return {"name": self._book_name(meta)}
 
-        # Movies and TV follow the naming guide even for scene releases.
-        dp_name = str(meta.name or "") if meta.category in {"MOVIE", "TV"} else str(meta.scene_name or meta.name or "")
+        # Movies and TV follow the DarkPeers naming guide.
+        if meta.category in {"MOVIE", "TV"}:
+            name = await build_video_name(meta, DARKPEERS_NAME_RULES, self.tracker)
+            if name:
+                audio = await self.get_audio(meta)
+                if audio and audio != "SKIPPED" and "Dual-Audio" in name:
+                    name = name.replace("Dual-Audio", audio)
+                return {"name": add_incomplete_pack_marker(name, meta, self.tracker)}
 
+        dp_name = str(meta.scene_name or meta.name or "")
         if meta.category == "TV":
             dp_name = await self._tv_name(meta, dp_name)
 
